@@ -20,7 +20,6 @@ from .config import settings
 
 log = logging.getLogger("address")
 AREA_FILE = Path(__file__).parent / "data" / "service_area.json"
-CENSUS_URL = "https://geocoding.geo.census.gov/geocoder/locations/address"
 
 
 def service_zips() -> set[str]:
@@ -59,7 +58,7 @@ def census_lookup(street: str, zip_code: str) -> Lookup:
         return Lookup(None, "Address lookup is turned off.")
     try:
         resp = httpx.get(
-            CENSUS_URL,
+            settings.census_url,
             params={"street": street, "zip": zip_code, "state": "FL", "benchmark": "Public_AR_Current", "format": "json"},
             timeout=6,
         )
@@ -88,11 +87,25 @@ def check(street: str, zip_code: str) -> dict:
     if not z:
         return {"zip_valid": False, "in_area": False, "verified": None, "suggestion": None}
     if not in_service_area(z):
-        return {"zip_valid": True, "in_area": False, "verified": None, "suggestion": None}
+        return {"zip_valid": True, "in_area": False, "zip": z, "verified": None, "suggestion": None}
     result = census_lookup(street, z)
+    matched = matched_zip(result) or z
+    if result.verified and not in_service_area(matched):
+        # The street exists, but in a ZIP we don't serve (the customer typed the wrong ZIP).
+        return {"zip_valid": True, "in_area": False, "zip": matched, "verified": True, "suggestion": None}
     return {
         "zip_valid": True,
         "in_area": True,
+        "zip": matched,
         "verified": result.verified,
+        "strict": settings.address_strict,
         "suggestion": format_address(street, "", z, result.city_line) if result.verified else None,
     }
+
+
+def matched_zip(result: "Lookup") -> str | None:
+    """The ZIP the lookup found the address in (from "Miami, FL 33131")."""
+    if result.city_line:
+        m = re.search(r"(\d{5})$", result.city_line)
+        return m.group(1) if m else None
+    return None

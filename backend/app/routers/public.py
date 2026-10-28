@@ -14,7 +14,7 @@ from ..ratelimit import limit
 from ..schemas import AddressCheckIn, RequestIn
 from ..serializers import iso, photo_url, service_out
 from ..trades import TRADES
-from ..utils import normalize_phone
+from ..utils import check_street, normalize_phone
 
 router = APIRouter(prefix="/api", tags=["public"])
 
@@ -25,6 +25,8 @@ def config():
         "company_name": settings.company_name,
         "company_phone": settings.company_phone,
         "whatsapp_mode": settings.whatsapp_mode,
+        "address_strict": settings.address_strict,
+        "international_phones": settings.allow_international_phones,
         "trades": TRADES,
     }
 
@@ -39,7 +41,7 @@ def services(db: Session = Depends(get_db)):
 def address_check(data: AddressCheckIn, request: Request):
     """The form calls this before sending, so customers can fix a typo or an out-of-area ZIP."""
     limit(request, "address", 30, 600, "Too many address checks. Send your request or call us.")
-    return addr.check(data.street.strip(), data.zip_code)
+    return addr.check(check_street(data.street), data.zip_code)
 
 
 def set_address(job: Job, street: str, unit: str, zip_raw: str, customer: bool) -> None:
@@ -53,8 +55,15 @@ def set_address(job: Job, street: str, unit: str, zip_raw: str, customer: bool) 
         if customer:
             raise HTTPException(status_code=422, detail="out_of_area")
         notes.append(f"ZIP {zip_code} is outside the service area.")
-    street, unit = street.strip(), (unit or "").strip()
+    street, unit = check_street(street), (unit or "").strip()
     result = addr.census_lookup(street, zip_code)
+    if customer and result.verified is False and settings.address_strict:
+        raise HTTPException(status_code=422, detail="address_not_found")
+    found_in = addr.matched_zip(result)
+    if found_in and not addr.in_service_area(found_in):
+        if customer:
+            raise HTTPException(status_code=422, detail="out_of_area")
+        notes.append(f"The address is in ZIP {found_in}, outside the service area.")
     notes.insert(0, result.note)
     job.street, job.unit, job.zip_code = street, unit, zip_code
     job.address = addr.format_address(street, unit, zip_code, result.city_line)

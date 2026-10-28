@@ -32,6 +32,12 @@ class Settings(BaseSettings):
 
     # Free US Census address lookup (no key). Turn off only if it causes problems.
     address_lookup: bool = True
+    census_url: str = "https://geocoding.geo.census.gov/geocoder/locations/address"
+    # Customers can only send addresses the lookup finds. (If the lookup service itself is down,
+    # requests still go through, flagged "not checked", so an outage never blocks an emergency.)
+    address_strict: bool = True
+    # Phone numbers must be US (+1) unless this is turned on.
+    allow_international_phones: bool = False
 
     company_name: str = "Miami Rescue 24/7"
     company_phone: str = ""  # shown on the tracking page, e.g. +13055550100

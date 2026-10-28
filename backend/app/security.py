@@ -1,3 +1,4 @@
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -23,9 +24,15 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
+def password_stamp(user: User) -> str:
+    """Changes whenever the password changes, so a reset logs out every existing session."""
+    return hashlib.sha256(user.password_hash.encode()).hexdigest()[:16]
+
+
 def make_session(user: User) -> str:
     payload = {
         "sub": str(user.id),
+        "pw": password_stamp(user),
         "exp": datetime.now(timezone.utc) + timedelta(hours=settings.session_hours),
     }
     return jwt.encode(payload, settings.secret_key, algorithm="HS256")
@@ -46,7 +53,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Your session expired. Log in again.")
     user = db.get(User, int(payload["sub"]))
-    if not user or not user.is_active:
+    if not user or not user.is_active or payload.get("pw") != password_stamp(user):
         raise HTTPException(status_code=401, detail="Log in to continue.")
     return user
 

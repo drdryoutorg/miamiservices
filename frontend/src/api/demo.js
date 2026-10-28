@@ -8,10 +8,11 @@ import { ApiError } from "./error";
 import { store } from "../lib/storage";
 import { LICENSED_TRADES, TRADES, todayMiami, tradeLabel } from "../lib/format";
 
-const KEY = "mr-demo-v4";
+const KEY = "mr-demo-v5";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
-const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES };
+const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
+  address_strict: true, international_phones: false };
 
 const SERVICES = [
   { code: "ac-repair", trade: "hvac", name_en: "AC not working / heating", name_es: "Aire acondicionado no funciona / calefacción" },
@@ -143,7 +144,8 @@ function normalizePhone(raw = "") {
   else if (digits.length === 10) n = `+1${digits}`;
   else if (digits.length === 11 && digits.startsWith("1")) n = `+${digits}`;
   else n = `+${digits}`;
-  if (n.length < 11 || n.length > 16) fail(422, "Enter a valid phone number, for example 305 555 0100.");
+  // US numbers only, real shape (same rule as backend/app/utils.py)
+  if (!/^\+1[2-9](?!11)\d{2}[2-9]\d{6}$/.test(n)) fail(422, "Enter a US phone number, for example 305 555 0100.");
   return n;
 }
 
@@ -179,12 +181,17 @@ function formatAddress(street, unit, zip) {
 // Simulated Census lookup: the published demo can't reach census.gov. An address "exists" if it
 // starts with a house number and doesn't contain "nowhere". The real backend calls the Census API.
 function lookup(street, zip) {
-  const found = /^\d+\s+\S+/.test(street.trim()) && !/nowhere/i.test(street);
+  const found = /^\d+\S*\s+\S+/.test(street.trim()) && !/nowhere|fake/i.test(street);
   return found
     ? { verified: true, note: `Verified: ${street.trim().toUpperCase()}, FL, ${zip}. (Demo: simulated lookup)`, lat: 25.77, lon: -80.19 }
     : { verified: false, note: "Address not found in the US Census address database. Call the customer to confirm it.", lat: null, lon: null };
 }
+function checkStreet(street) {
+  if (!/^\d+[A-Za-z]?(-\w+)?\s+\S/.test((street || "").trim())) fail(422, "Start with the house or building number, for example 123 SW 8th St.");
+  return street.trim();
+}
 function setAddress(job, street, unit, zipRaw, customer) {
+  street = checkStreet(street);
   const zip = cleanZip(zipRaw);
   if (!zip) fail(422, "Enter a 5-digit ZIP code.");
   const notes = [];
@@ -193,6 +200,7 @@ function setAddress(job, street, unit, zipRaw, customer) {
     notes.push(`ZIP ${zip} is outside the service area.`);
   }
   const r = lookup(street, zip);
+  if (customer && r.verified === false && CONFIG.address_strict) fail(422, "address_not_found");
   notes.unshift(r.note);
   Object.assign(job, {
     street: street.trim(), unit: (unit || "").trim(), zip_code: zip, address: formatAddress(street, unit || "", zip),
@@ -203,9 +211,9 @@ function setAddress(job, street, unit, zipRaw, customer) {
 function normalizeLicense(data) {
   const types = LICENSE_TYPES[data.trade] || {};
   const code = (data.license_type || "").trim().toUpperCase().split(" ")[0];
-  if (!types[code]) fail(422, `A ${tradeLabel(data.trade)} license must be one of: ${Object.entries(types).map(([c, n]) => `${c} (${n})`).join(", ")}.`);
+  if (!types[code]) fail(422, `${tradeLabel(data.trade)} licenses must be one of: ${Object.entries(types).map(([c, n]) => `${c} (${n})`).join(", ")}.`);
   const number = (data.number || "").toUpperCase().replace(/[\s-]/g, "");
-  if (!new RegExp(`^${code}\\d{5,8}$`).test(number)) fail(422, `A ${code} license number is ${code} followed by its digits, e.g. ${code}1234567. Copy it exactly from DBPR.`);
+  if (!new RegExp(`^${code}\\d{5,8}$`).test(number)) fail(422, `Class ${code} license numbers look like ${code}1234567: ${code} followed by its digits. Copy it exactly from DBPR.`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on || "")) fail(422, "Enter the expiry date.");
   if (data.expires_on > addDays(todayMiami(), LICENSE_MAX_DAYS_AHEAD)) fail(422, "Florida contractor licenses are renewed every 2 years, so this expiry date can't be right. Use the exact date shown on DBPR.");
   return { trade: data.trade, license_type: code, number, expires_on: data.expires_on };
@@ -356,8 +364,10 @@ function readImage(file) {
 }
 
 // Each call is a transaction: on error everything rolls back, like the real database.
+let delayMs = 120; // feel like a network call
+export const setDemoDelay = (ms) => { delayMs = ms; };
 const run = async (fn) => {
-  await new Promise((r) => setTimeout(r, 120)); // feel like a network call
+  if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
   const snapshot = JSON.stringify(db);
   try {
     const out = fn();
@@ -376,9 +386,10 @@ export const demoApi = {
   checkAddress: (street, zipRaw) => run(() => {
     const zip = cleanZip(zipRaw);
     if (!zip) return { zip_valid: false, in_area: false, verified: null, suggestion: null };
-    if (!SERVICE_ZIPS.has(zip)) return { zip_valid: true, in_area: false, verified: null, suggestion: null };
+    if (!SERVICE_ZIPS.has(zip)) return { zip_valid: true, in_area: false, zip, verified: null, suggestion: null };
+    checkStreet(street);
     const r = lookup(street, zip);
-    return { zip_valid: true, in_area: true, verified: r.verified, suggestion: r.verified ? formatAddress(street, "", zip) : null };
+    return { zip_valid: true, in_area: true, zip, verified: r.verified, strict: CONFIG.address_strict, suggestion: r.verified ? formatAddress(street, "", zip) : null };
   }),
   createRequest: (data) => run(() => {
     if (data.website) return { code: "MR-0000", tracking_token: "x" };

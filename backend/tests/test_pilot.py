@@ -294,7 +294,8 @@ def test_address_verified_with_coordinates(client, staff):
 
 def test_address_check_endpoint(client):
     ok = client.post("/api/address/check", json={"street": "123 SW 8th St", "zip_code": "33130"}).json()
-    assert ok == {"zip_valid": True, "in_area": True, "verified": True, "suggestion": "123 SW 8th St, Miami, FL 33130"}
+    assert ok == {"zip_valid": True, "in_area": True, "zip": "33130", "verified": True, "strict": True,
+                  "suggestion": "123 SW 8th St, Miami, FL 33130"}
     missing = client.post("/api/address/check", json={"street": "9 Nowhere Ln", "zip_code": "33130"}).json()
     assert missing["verified"] is False
     assert client.post("/api/address/check", json={"street": "1 A St", "zip_code": "3313"}).json()["zip_valid"] is False
@@ -311,7 +312,18 @@ def test_customer_outside_service_area_is_refused(client, staff):
     assert staff.get("/api/jobs").json() == []
 
 
-def test_unfound_address_still_accepted_and_flagged(client, staff):
+def test_unfound_address_refused_for_customers(client, staff):
+    r = client.post("/api/requests", json={
+        "name": "Maria", "phone": "3055550142", "street": "9 Nowhere Ln", "zip_code": "33130",
+        "service_code": "mold", "description": "mold",
+    })
+    assert r.status_code == 422 and r.json()["detail"] == "address_not_found"
+    assert staff.get("/api/jobs").json() == []
+
+
+def test_unfound_address_allowed_when_not_strict(client, staff, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "address_strict", False)
     make_request(client, street="9 Nowhere Ln")
     job = staff.get("/api/jobs").json()[0]
     assert job["address_verified"] is False and "not found" in job["address_note"]
@@ -343,8 +355,16 @@ def test_dispatcher_can_enter_out_of_area_but_it_is_flagged(staff):
     assert "outside the service area" in r.json()["address_note"]
 
 
+def test_dispatcher_can_enter_unfound_address_flagged(staff):
+    """A dispatcher on the phone with the customer may enter an address the lookup doesn't know."""
+    r = staff.post("/api/jobs", json={"name": "New Build", "phone": "3055550177", "street": "9 Nowhere Ln",
+                                      "zip_code": "33130", "service_code": "mold", "language": "en"})
+    assert r.status_code == 201 and r.json()["address_verified"] is False
+
+
 def test_editing_address_rechecks_it(client, staff):
-    make_request(client, street="9 Nowhere Ln")
+    staff.post("/api/jobs", json={"name": "New Build", "phone": "3055550177", "street": "9 Nowhere Ln",
+                                  "zip_code": "33130", "service_code": "mold", "language": "en"})
     jid = staff.get("/api/jobs").json()[0]["id"]
     d = staff.patch(f"/api/jobs/{jid}", json={"street": "123 SW 8th St"}).json()
     assert d["address_verified"] is True and d["street"] == "123 SW 8th St"

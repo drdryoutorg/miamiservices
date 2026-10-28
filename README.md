@@ -36,22 +36,23 @@ Every refused attempt is recorded in the job's Activity log. A license is valid 
 expiry date on the Miami calendar. Water and mold jobs need no license; assigning one to a technician
 who doesn't list that trade asks the dispatcher to confirm first.
 
-## Address checks
+## Address and phone checks
 
 1. **Service area:** the ZIP must be 5 digits and listed in `backend/app/data/service_area.json`
    (every home-delivery ZIP in Miami-Dade County; PO-box ZIPs are left out; **confirm with Ernesto**
-   whether they also cover any of Broward). Customers outside it see a clear
-   message with the phone number. Dispatchers can still enter any address; it is flagged.
-2. **Street lookup:** the address is checked in the free US Census Bureau geocoder (no API key).
-   If it isn't found, the customer sees "check it, or send anyway", so typos are caught but
-   emergencies are never blocked (new construction is sometimes missing from Census data).
-3. **Never blocking:** if the Census service is slow or down, the request goes through as
+   whether they also cover any of Broward). Customers outside it see a clear message with the phone number.
+2. **House number:** the street must start with the house or building number (`123 SW 8th St`).
+3. **Street lookup:** the address is checked in the free US Census Bureau geocoder (no API key).
+   With `ADDRESS_STRICT=true` (default), customers can only send an address it finds; otherwise they're
+   asked to check it or **call**, and the dispatcher enters the job by phone. If the street exists but
+   in a ZIP outside the area, it's refused as out of area.
+4. **Never blocking on an outage:** if the Census service is slow or down, requests go through as
    "Address not checked".
-4. **Dispatch board:** cards show "Address not found" or "Address not checked". The job panel shows
-   the details and an **I confirmed it with the customer** button.
-5. **Coordinates:** verified addresses store latitude/longitude, ready for the map and GPS phase.
-
-Set `ADDRESS_LOOKUP=false` in `.env` to turn the Census lookup off.
+5. **Dispatchers** can enter any address for a phone job; anything the lookup can't confirm or that is
+   outside the area is flagged on the board, with an **I confirmed it with the customer** button.
+6. **Phone numbers** must be real US numbers (+1, valid area code), for customers, technicians and phone
+   jobs alike. Set `ALLOW_INTERNATIONAL_PHONES=true` to accept foreign numbers.
+7. **Coordinates:** verified addresses store latitude/longitude, ready for the map and GPS phase.
 
 ## How it's built
 
@@ -251,6 +252,24 @@ The pilot starts in manual mode (pre-filled WhatsApp buttons). To make it automa
 with delivery reports and customer replies on the dispatch board, follow
 [docs/twilio-setup.md](docs/twilio-setup.md). The template texts are in
 [docs/whatsapp-templates.md](docs/whatsapp-templates.md).
+
+## Testing
+
+| What | Where | How |
+|---|---|---|
+| Backend unit tests | `backend/tests` | `pytest -q` against a `*_test` database |
+| Backups end to end | `deploy/backup/test-backups.sh` | runs in CI |
+| **Every user-facing rule** (82 checks: form, service area, address, tracking, logins, licenses and their tricks, assignment, technician view, dispatcher actions) | `frontend/src/tests/cases.js` | both ways below |
+
+The 82 checks are one shared list, run two ways:
+
+- **Against the real server:** start the API (with `scripts/fake-census.py` as `CENSUS_URL` if census.gov
+  isn't reachable), create an owner and a coordinator login, then
+  `node scripts/run-server-tests.mjs http://127.0.0.1:8000 owner@… pass coord@… pass "notes"`.
+  It writes `src/tests/server-results.json`.
+- **In a browser:** `npm run build:tests` makes `dist-tests/tests.html`, a page that runs the same checks
+  against the demo backend when you press Run, next to the recorded server results, and flags any check
+  where the two disagree.
 
 ## Development
 

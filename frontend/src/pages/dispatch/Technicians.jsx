@@ -43,7 +43,7 @@ function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy }) {
     e.preventDefault();
     const number = f.number.toUpperCase().replace(/[\s-]/g, "");
     if (!new RegExp(`^${code}\\d{5,8}$`).test(number)) {
-      setError(`A ${code} license number is ${code} followed by its digits, e.g. ${code}1234567. Copy it exactly from DBPR.`);
+      setError(`Class ${code} license numbers look like ${code}1234567: ${code} followed by its digits. Copy it exactly from DBPR.`);
       return;
     }
     if (!f.expires_on || f.expires_on > maxExpiry()) {

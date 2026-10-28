@@ -111,13 +111,13 @@ def normalize_license(trade: str, license_type: str, number: str, expires_on: da
     if code not in types:
         raise HTTPException(
             status_code=422,
-            detail=f"A {trade_label(trade)} license must be one of: " + ", ".join(f"{c} ({n})" for c, n in types.items()) + ".",
+            detail=f"{trade_label(trade)} licenses must be one of: " + ", ".join(f"{c} ({n})" for c, n in types.items()) + ".",
         )
     num = re.sub(r"[\s-]", "", (number or "").upper())
     if not re.fullmatch(rf"{code}\d{{5,8}}", num):
         raise HTTPException(
             status_code=422,
-            detail=f"A {code} license number is {code} followed by its digits, e.g. {code}1234567. Copy it exactly from DBPR.",
+            detail=f"Class {code} license numbers look like {code}1234567: {code} followed by its digits. Copy it exactly from DBPR.",
         )
     if expires_on > today_local() + timedelta(days=settings.license_max_days_ahead):
         raise HTTPException(

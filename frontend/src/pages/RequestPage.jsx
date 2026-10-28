@@ -5,19 +5,15 @@ import { Check, Phone, TradeIcon } from "../components/icons";
 import { useLang } from "../lib/i18n";
 import { href, navigate } from "../lib/router";
 import { prettyPhone } from "../lib/format";
+import { requestErrors } from "../lib/validation";
 
 const EMPTY = { service_code: "", name: "", phone: "", street: "", unit: "", zip_code: "", description: "", website: "" };
 
-function validate(f, t) {
-  const e = {};
-  if (!f.service_code) e.service_code = t("err_service");
-  if (!f.name.trim()) e.name = t("err_name");
-  const digits = f.phone.replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 15) e.phone = t("err_phone");
-  if (f.street.trim().length < 3 || !/\d/.test(f.street)) e.street = t("err_street");
-  if (!/^\d{5}(-\d{4})?$/.test(f.zip_code.trim())) e.zip_code = t("err_zip");
-  if (f.description.trim().length < 3) e.description = t("err_description");
-  return e;
+const MESSAGE = { service_code: "err_service", name: "err_name", phone: "err_phone", street: "err_street",
+  zip_code: "err_zip", description: "err_description" };
+
+function validate(f, t, config) {
+  return Object.fromEntries(Object.keys(requestErrors(f, config)).map((k) => [k, t(MESSAGE[k])]));
 }
 
 export default function RequestPage() {
@@ -49,7 +45,7 @@ export default function RequestPage() {
 
   async function submit(e) {
     e.preventDefault();
-    const errs = validate(form, t);
+    const errs = validate(form, t, config);
     setErrors(errs);
     setFailure("");
     if (Object.keys(errs).length) {
@@ -65,11 +61,12 @@ export default function RequestPage() {
       try { result = await api.checkAddress(form.street.trim(), zip); } catch { result = null; } // never block on a failed check
       setChecking(false);
       if (result && !result.in_area && result.zip_valid) {
-        setAddrIssue({ kind: "out_of_area", zip });
+        setAddrIssue({ kind: "out_of_area", zip: result.zip || zip });
         return;
       }
       if (result && result.verified === false) {
-        setAddrIssue({ kind: "not_found", zip, key });
+        const strict = result.strict ?? config?.address_strict ?? true;
+        setAddrIssue({ kind: strict ? "not_found_strict" : "not_found", zip, key });
         setTimeout(() => document.getElementById("address-issue")?.focus(), 0);
         return;
       }
@@ -81,6 +78,7 @@ export default function RequestPage() {
       window.scrollTo(0, 0);
     } catch (err) {
       if (err.message === "out_of_area") setAddrIssue({ kind: "out_of_area", zip });
+      else if (err.message === "address_not_found") setAddrIssue({ kind: "not_found_strict", zip });
       else setFailure(err.status === 429 || err.status === 422 ? err.message : t("err_generic"));
     } finally {
       setSending(false);
@@ -178,7 +176,7 @@ export default function RequestPage() {
                     className={`rounded-xl border-2 p-4 outline-none ${addrIssue.kind === "out_of_area" ? "border-danger/40 bg-danger/5" : "border-st-arrived/50 bg-st-arrived/10"}`}>
                     <p className="text-lg font-bold">{t(`${addrIssue.kind}_title`, { zip: addrIssue.zip })}</p>
                     <p className="mt-1 text-[15px] leading-relaxed">{t(`${addrIssue.kind}_body`)}</p>
-                    {addrIssue.kind === "out_of_area" && phone && (
+                    {addrIssue.kind !== "not_found" && phone && (
                       <LinkButton href={`tel:${phone}`} variant="primary" className="mt-3"><Phone size={18} /> {t("call_us")} {prettyPhone(phone)}</LinkButton>
                     )}
                     {addrIssue.kind === "not_found" && (

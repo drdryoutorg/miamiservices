@@ -1,22 +1,28 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class Trimmed(BaseModel):
+    """Spaces around text are removed before the length checks, so "   " counts as empty."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
 Lang = Literal["en", "es"]
 Trade = Literal["hvac", "electrical", "plumbing", "water", "mold"]
 Status = Literal["new", "assigned", "en_route", "arrived", "done", "cancelled"]
 
 
-class AddressCheckIn(BaseModel):
+class AddressCheckIn(Trimmed):
     street: str = Field(default="", max_length=200)
     zip_code: str = Field(default="", max_length=10)
 
 
-class RequestIn(BaseModel):
+class RequestIn(Trimmed):
     name: str = Field(min_length=1, max_length=120)
     phone: str = Field(min_length=7, max_length=30)
-    street: str = Field(min_length=3, max_length=200)
+    street: str = Field(min_length=1, max_length=200)
     unit: str = Field(default="", max_length=60)
     zip_code: str = Field(min_length=5, max_length=10)
     service_code: str = Field(max_length=40)
@@ -25,12 +31,12 @@ class RequestIn(BaseModel):
     website: str = ""  # honeypot: real people never fill this hidden field
 
 
-class StaffJobIn(BaseModel):
+class StaffJobIn(Trimmed):
     """Dispatcher entering a job taken by phone."""
 
     name: str = Field(min_length=1, max_length=120)
     phone: str = Field(min_length=7, max_length=30)
-    street: str = Field(min_length=3, max_length=200)
+    street: str = Field(min_length=1, max_length=200)
     unit: str = Field(default="", max_length=60)
     zip_code: str = Field(min_length=5, max_length=10)
     service_code: str = Field(max_length=40)
@@ -39,10 +45,10 @@ class StaffJobIn(BaseModel):
     dispatcher_notes: str = Field(default="", max_length=2000)
 
 
-class JobUpdateIn(BaseModel):
+class JobUpdateIn(Trimmed):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     phone: str | None = Field(default=None, min_length=7, max_length=30)
-    street: str | None = Field(default=None, min_length=3, max_length=200)
+    street: str | None = Field(default=None, min_length=1, max_length=200)
     unit: str | None = Field(default=None, max_length=60)
     zip_code: str | None = Field(default=None, min_length=5, max_length=10)
     service_code: str | None = Field(default=None, max_length=40)
@@ -61,7 +67,7 @@ class StatusIn(BaseModel):
     reason: str | None = Field(default=None, max_length=300)
 
 
-class NoteIn(BaseModel):
+class NoteIn(Trimmed):
     text: str = Field(min_length=1, max_length=2000)
 
 
@@ -74,20 +80,20 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
-class TechnicianIn(BaseModel):
+class TechnicianIn(Trimmed):
     name: str = Field(min_length=1, max_length=120)
     phone: str = Field(min_length=7, max_length=30)
     trades: list[Trade] = Field(min_length=1)
 
 
-class TechnicianUpdateIn(BaseModel):
+class TechnicianUpdateIn(Trimmed):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     phone: str | None = Field(default=None, min_length=7, max_length=30)
     trades: list[Trade] | None = Field(default=None, min_length=1)
     active: bool | None = None
 
 
-class LicenseIn(BaseModel):
+class LicenseIn(Trimmed):
     trade: Literal["hvac", "electrical", "plumbing"]
     license_type: str = Field(min_length=1, max_length=80)  # class code: EC, ER, CFC, RF, CAC, CMC, RA, RM
     number: str = Field(min_length=3, max_length=60)

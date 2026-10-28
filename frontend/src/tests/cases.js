@@ -1,0 +1,553 @@
+// Every scenario from the manual test tables, as automated checks.
+// Each case: id, section, name (what is tried), expect (what should happen), run(t).
+// "only" limits a case to one environment when the other can't simulate it.
+
+import { requestErrors, streetOk, usPhoneOk, zipOk } from "../lib/validation";
+import { todayMiami } from "../lib/format";
+
+const BASE = {
+  service_code: "ac-repair", name: "Maria Lopez", phone: "305 555 0142", street: "111 NW 1st St",
+  unit: "", zip_code: "33128", description: "AC not cooling", language: "en", website: "",
+};
+const req = (over = {}) => ({ ...BASE, ...over });
+
+function days(n) {
+  const d = new Date(`${todayMiami()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+const digits7 = () => String(1000000 + Math.floor(Math.random() * 8999999));
+const tokenOf = (url) => url.split("/").pop();
+
+async function findJob(t, name) {
+  const rows = await t.api.listJobs({ q: name });
+  const job = rows.find((j) => j.customer_name === name);
+  t.ok(job, `Job for "${name}" not found on the board`);
+  return job;
+}
+
+async function makeTech(t, trades = ["electrical"], name) {
+  return t.accepts(t.api.createTechnician({ name: name || t.unique("Tech "), phone: "305 555 0111", trades }));
+}
+
+async function addLicense(t, tech, { trade = "electrical", code = "EC", expires = days(365), verify = true, number } = {}) {
+  const num = number || `${code}${digits7()}`;
+  let out = await t.accepts(t.api.addLicense(tech.id, { trade, license_type: code, number: num, expires_on: expires }));
+  const lic = out.licenses.find((l) => l.number === num);
+  if (verify) out = await t.accepts(t.api.verifyLicense(tech.id, lic.id));
+  return { tech: out, lic: out.licenses.find((l) => l.number === num) };
+}
+
+async function phoneJob(t, service = "electrical", over = {}) {
+  return t.accepts(t.api.createJob({
+    name: t.unique("Customer "), phone: "305 555 0142", street: "123 SW 8th St", unit: "", zip_code: "33130",
+    service_code: service, description: "test", language: "en", dispatcher_notes: "", ...over,
+  }));
+}
+
+// Checks the form's own rule and the server's answer for one bad value.
+function formAndServer(field, value, serverMatch, check) {
+  return async (t) => {
+    t.ok(check(value), `The form would let "${value}" through`);
+    return t.rejects(t.api.createRequest(req({ name: t.unique("Form "), [field]: value })), serverMatch);
+  };
+}
+
+export const CASES = [
+  // ---------------------------------------------------------------- Phone
+  ...[
+    ["+923052544605", "Pakistan number (from your screenshot)"],
+    ["+52 55 1234 5678", "Mexico number"],
+    ["03052544605", "Local format from abroad"],
+    ["911 555 0142", "911 isn't an area code"],
+    ["123 555 0142", "Area code starting with 1"],
+    ["305 155 0142", "Exchange starting with 1"],
+    ["305 555 014", "Only 9 digits"],
+    ["abc", "Letters"],
+  ].map(([phone, name], i) => ({
+    id: `P${i + 1}`, section: "Request form: phone", name: `${name}: ${phone}`,
+    expect: "Refused: \u201cEnter a US phone number\u2026\u201d (form and server)",
+    run: formAndServer("phone", phone, /US phone number|^422/, (v) => !usPhoneOk(v)),
+  })),
+  ...[
+    ["305-555-0142", "Dashes"], ["(305) 555-0142", "Brackets"], ["1 305 555 0142", "Leading 1"], ["+1 305 555 0142", "+1"],
+  ].map(([phone, name], i) => ({
+    id: `P${i + 9}`, section: "Request form: phone", name: `${name}: ${phone}`,
+    expect: "Accepted and saved as +13055550142",
+    run: async (t) => {
+      t.ok(usPhoneOk(phone), "The form refuses it");
+      const name2 = t.unique("Phone ");
+      await t.accepts(t.api.createRequest(req({ name: name2, phone })));
+      const job = await findJob(t, name2);
+      t.ok(job.customer_phone === "+13055550142", `Saved as ${job.customer_phone}`);
+      return `Saved as ${job.customer_phone}`;
+    },
+  })),
+
+  // ---------------------------------------------------------------- Street
+  ...[
+    ["SW 8th St", "No house number (from your screenshot)"], ["8th St", "Street name only"],
+    ["12", "Just a number"], ["Brickell Ave 123", "Number at the end"],
+  ].map(([street, name], i) => ({
+    id: `S${i + 1}`, section: "Request form: street", name: `${name}: \u201c${street}\u201d`,
+    expect: "Refused: \u201cStart with the house or building number\u2026\u201d",
+    run: formAndServer("street", street, /house or building number|^422/, (v) => !streetOk(v)),
+  })),
+  {
+    id: "S5", section: "Request form: street", name: "Unit letter: \u201c1450-A Brickell Bay Dr\u201d, ZIP 33131",
+    expect: "Accepted",
+    run: async (t) => {
+      t.ok(streetOk("1450-A Brickell Bay Dr"), "The form refuses it");
+      await t.accepts(t.api.createRequest(req({ name: t.unique("Unit "), street: "1450-A Brickell Bay Dr", zip_code: "33131" })));
+    },
+  },
+
+  // ---------------------------------------------------------------- ZIP & service area
+  ...[["", "Empty"], ["3313", "4 digits"], ["33l30", "Letter L instead of 1"]].map(([zip, name], i) => ({
+    id: `Z${i + 1}`, section: "Request form: ZIP", name: `${name}: \u201c${zip}\u201d`,
+    expect: "Refused (5-digit ZIP needed)",
+    run: formAndServer("zip_code", zip, /^422/, (v) => !zipOk(v)),
+  })),
+  {
+    id: "Z4", section: "Request form: ZIP", name: "ZIP+4: 33128-1234", expect: "Accepted, stored as 33128",
+    run: async (t) => {
+      const name = t.unique("Zip4 ");
+      await t.accepts(t.api.createRequest(req({ name, zip_code: "33128-1234" })));
+      const job = await findJob(t, name);
+      t.ok(job.zip_code === "33128", `Stored as ${job.zip_code}`);
+      return "Stored as 33128";
+    },
+  },
+  ...[
+    ["33301", "Fort Lauderdale (Broward)"], ["33020", "Hollywood (Broward)"], ["33037", "Key Largo (Monroe)"],
+    ["10001", "New York"], ["33101", "Miami PO-box-only ZIP"],
+  ].map(([zip, name], i) => ({
+    id: `A${i + 1}`, section: "Service area", name: `${name}: ${zip}`,
+    expect: "\u201cWe don't cover this ZIP\u201d (check and send both refuse)",
+    run: async (t) => {
+      const check = await t.accepts(t.api.checkAddress("123 Main St", zip));
+      t.ok(check.in_area === false, "The address check says it's in the area");
+      return t.rejects(t.api.createRequest(req({ name: t.unique("Area "), street: "123 Main St", zip_code: zip })), /out_of_area/);
+    },
+  })),
+  ...[["33130", "Miami"], ["33139", "Miami Beach"], ["33186", "Kendall"], ["33015", "Miami Gardens"], ["33195", "Miami (the ZIP added after the dataset check)"]].map(([zip, name], i) => ({
+    id: `A${i + 6}`, section: "Service area", name: `${name}: ${zip}`, expect: "In the area, accepted",
+    run: async (t) => {
+      const check = await t.accepts(t.api.checkAddress("123 Main St", zip));
+      t.ok(check.in_area === true, "The address check says it's outside the area");
+      await t.accepts(t.api.createRequest(req({ name: t.unique("Area "), street: "123 Main St", zip_code: zip })));
+    },
+  })),
+
+  // ---------------------------------------------------------------- Address lookup
+  {
+    id: "L1", section: "Address lookup", name: "Real address: 111 NW 1st St, 33128",
+    expect: "Accepted, address verified on the board",
+    run: async (t) => {
+      const name = t.unique("Real ");
+      await t.accepts(t.api.createRequest(req({ name })));
+      const job = await findJob(t, name);
+      t.ok(job.address_verified === true, `Address status: ${job.address_verified}`);
+      return "Verified";
+    },
+  },
+  ...[["9 Nowhere Ln"], ["123 Fakestreet Ave"]].map(([street], i) => ({
+    id: `L${i + 2}`, section: "Address lookup", name: `Address that doesn't exist: ${street}, 33130`,
+    expect: "Not found: customer refused and asked to call (no send anyway)",
+    run: async (t) => {
+      const check = await t.accepts(t.api.checkAddress(street, "33130"));
+      t.ok(check.verified === false, `The address check says verified=${check.verified}`);
+      t.ok(check.strict === true, "Strict mode is off");
+      return t.rejects(t.api.createRequest(req({ name: t.unique("Fake "), street, zip_code: "33130" })), /address_not_found/);
+    },
+  })),
+  {
+    id: "L4", section: "Address lookup", name: "Real street, wrong ZIP: 1450 Brickell Bay Dr typed as 33130 (really 33131)",
+    expect: "Accepted, the board notes the real ZIP",
+    only: ["server"], skipWhy: "The demo can't know real ZIPs; checked against the server",
+    run: async (t) => {
+      const name = t.unique("Brickell ");
+      await t.accepts(t.api.createRequest(req({ name, street: "1450 Brickell Bay Dr", zip_code: "33130" })));
+      const job = await findJob(t, name);
+      t.ok((job.address_note || "").includes("33131"), `Note: ${job.address_note}`);
+      return job.address_note;
+    },
+  },
+  {
+    id: "L5", section: "Address lookup", name: "Lookup service down while a customer sends a request",
+    expect: "Accepted anyway, marked \u201cAddress not checked\u201d",
+    only: ["server"], skipWhy: "Outages can only be simulated on the server",
+    run: async (t) => {
+      const name = t.unique("Outage ");
+      await t.accepts(t.api.createRequest(req({ name, street: "12 Outage Rd", zip_code: "33130" })));
+      const job = await findJob(t, name);
+      t.ok(job.address_verified === null, `Address status: ${job.address_verified}`);
+      return "Accepted, not checked";
+    },
+  },
+
+  // ---------------------------------------------------------------- Other form fields
+  {
+    id: "F1", section: "Request form: other fields", name: "Everything empty",
+    expect: "One error for each of service, name, phone, street, ZIP, description",
+    run: async (t) => {
+      const errs = Object.keys(requestErrors({ service_code: "", name: "", phone: "", street: "", zip_code: "", description: "" }));
+      t.ok(errs.length === 6, `Form flags: ${errs.join(", ")}`);
+      return `Form flags: ${errs.join(", ")}`;
+    },
+  },
+  {
+    id: "F2", section: "Request form: other fields", name: "Name only spaces", expect: "Refused",
+    run: formAndServer("name", "   ", /^422/, (v) => requestErrors(req({ name: v })).name),
+  },
+  {
+    id: "F3", section: "Request form: other fields", name: "Description \u201cok\u201d (too short)", expect: "Refused",
+    run: formAndServer("description", "ok", /^422/, (v) => requestErrors(req({ description: v })).description),
+  },
+  {
+    id: "F4", section: "Request form: other fields", name: "No service picked", expect: "Refused",
+    run: formAndServer("service_code", "", /^422/, (v) => requestErrors(req({ service_code: v })).service_code),
+  },
+  {
+    id: "F5", section: "Request form: other fields", name: "Spam bot fills the hidden field", expect: "Looks successful to the bot, but no job is created",
+    run: async (t) => {
+      const name = t.unique("Bot ");
+      await t.accepts(t.api.createRequest(req({ name, website: "spam.example" })));
+      const rows = await t.api.listJobs({ q: name });
+      t.ok(!rows.length, "A job was created");
+      return "No job created";
+    },
+  },
+  {
+    id: "F6", section: "Request form: other fields", name: "Unit \u201cApt 4B\u201d", expect: "Shown in the address on the board",
+    run: async (t) => {
+      const name = t.unique("Unit ");
+      await t.accepts(t.api.createRequest(req({ name, unit: "Apt 4B" })));
+      const job = await findJob(t, name);
+      t.ok(job.address.includes("Apt 4B"), `Address: ${job.address}`);
+      return job.address;
+    },
+  },
+  {
+    id: "F7", section: "Request form: other fields", name: "Seventh request in 10 minutes from one device",
+    expect: "Refused: \u201cToo many requests from this device\u201d",
+    only: ["server"], skipWhy: "The demo has no rate limit; checked against the server",
+    run: async (t) => {
+      t.fixedIp("10.77.77.77");
+      for (let i = 0; i < 6; i += 1) await t.accepts(t.api.createRequest(req({ name: t.unique("Rate ") })));
+      return t.rejects(t.api.createRequest(req({ name: t.unique("Rate ") })), /429|Too many requests/);
+    },
+  },
+
+  // ---------------------------------------------------------------- Tracking page
+  {
+    id: "T1", section: "Tracking page", name: "Right after sending", expect: "Status New, no technician yet, customer's language kept",
+    run: async (t) => {
+      const out = await t.accepts(t.api.createRequest(req({ name: t.unique("Track "), language: "es" })));
+      const tr = await t.accepts(t.api.getTracking(out.tracking_token));
+      t.ok(tr.status === "new" && !tr.technician && tr.language === "es", `Status ${tr.status}, tech ${!!tr.technician}, ${tr.language}`);
+      return `${out.code}: new, Spanish`;
+    },
+  },
+  {
+    id: "T2", section: "Tracking page", name: "Tracking link with a changed code", expect: "\u201cWe couldn't find this request\u201d",
+    run: (t) => t.rejects(t.api.getTracking("not-a-real-code-123"), /404|couldn't find/),
+  },
+  {
+    id: "T3", section: "Tracking page", name: "What a tracking link reveals", expect: "No phone number, street or full name",
+    run: async (t) => {
+      const out = await t.accepts(t.api.createRequest(req({ name: "Privacy Check Lopez" })));
+      const text = JSON.stringify(await t.api.getTracking(out.tracking_token));
+      t.ok(!text.includes("3055550142") && !text.includes("NW 1st") && !text.includes("Check Lopez"), "Private details are in the page data");
+      return "Only first name, technician and status";
+    },
+  },
+
+  // ---------------------------------------------------------------- Login & access
+  {
+    id: "D1", section: "Login and access", name: "Wrong password", expect: "\u201cEmail or password is incorrect\u201d",
+    run: (t) => t.rejects(t.api.login(t.env === "demo" ? "ernesto@miamirescue247.com" : "owner@test.com", "wrong-password"), /401|incorrect/),
+  },
+  {
+    id: "D2", section: "Login and access", name: "Asking for the job list without logging in", expect: "\u201cLog in to continue\u201d, no data",
+    run: (t) => t.anonymous(() => t.rejects(t.api.listJobs({}), /401|Log in/)),
+  },
+  {
+    id: "D3", section: "Login and access", name: "Owner logged in", expect: "Role is owner",
+    run: async (t) => {
+      const me = await t.accepts(t.api.me());
+      t.ok(me.role === "owner", `Role: ${me.role}`);
+      return `${me.name}: ${me.role}`;
+    },
+  },
+  {
+    id: "D4", section: "Login and access", name: "Coordinator tries to verify a license", expect: "\u201cOnly the owner account can do this\u201d",
+    only: ["server"], skipWhy: "The demo has only the owner login",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      const { lic } = await addLicense(t, tech, { verify: false });
+      return t.asCoordinator(() => t.rejects(t.api.verifyLicense(tech.id, lic.id), /403|Only the owner/));
+    },
+  },
+
+  // ---------------------------------------------------------------- Licenses
+  {
+    id: "LC1", section: "Licenses", name: "Made-up number \u201c12345\u201d", expect: "Refused: wrong format",
+    run: async (t) => t.rejects(t.api.addLicense((await makeTech(t)).id, { trade: "electrical", license_type: "EC", number: "12345", expires_on: days(300) }), /followed by its digits/),
+  },
+  {
+    id: "LC2", section: "Licenses", name: "Plumbing class (CFC) on the electrical trade", expect: "Refused: class must match the trade",
+    run: async (t) => t.rejects(t.api.addLicense((await makeTech(t)).id, { trade: "electrical", license_type: "CFC", number: "CFC1428765", expires_on: days(300) }), /must be one of/),
+  },
+  {
+    id: "LC3", section: "Licenses", name: "Plumbing number under the EC class", expect: "Refused: number doesn't match its class",
+    run: async (t) => t.rejects(t.api.addLicense((await makeTech(t)).id, { trade: "electrical", license_type: "EC", number: "CFC1428765", expires_on: days(300) }), /followed by its digits/),
+  },
+  {
+    id: "LC4", section: "Licenses", name: "Expiry in 2035", expect: "Refused: licenses renew every 2 years",
+    run: async (t) => t.rejects(t.api.addLicense((await makeTech(t)).id, { trade: "electrical", license_type: "EC", number: `EC${digits7()}`, expires_on: "2035-01-01" }), /every 2 years/),
+  },
+  {
+    id: "LC5", section: "Licenses", name: "Same license number on a second technician", expect: "Refused: \u201calready on record for\u2026\u201d",
+    run: async (t) => {
+      const number = `EC${digits7()}`;
+      await addLicense(t, await makeTech(t), { number });
+      return t.rejects(t.api.addLicense((await makeTech(t)).id, { trade: "electrical", license_type: "EC", number, expires_on: days(300) }), /already on record/);
+    },
+  },
+  {
+    id: "LC6", section: "Licenses", name: "Lowercase and spaces: \u201cec-130 01234\u201d style", expect: "Accepted, tidied to EC + digits",
+    run: async (t) => {
+      const d = digits7();
+      const out = await t.accepts(t.api.addLicense((await makeTech(t)).id, { trade: "electrical", license_type: "EC", number: `ec-${d.slice(0, 3)} ${d.slice(3)}`, expires_on: days(300) }));
+      t.ok(out.licenses.some((l) => l.number === `EC${d}`), `Saved as ${out.licenses.map((l) => l.number)}`);
+      return `Saved as EC${d}`;
+    },
+  },
+  {
+    id: "LC7", section: "Licenses", name: "Assign to a technician with no electrical license", expect: "Blocked: \u201cno Florida Electrical license on record\u201d",
+    run: async (t) => {
+      const job = await phoneJob(t);
+      return t.rejects(t.api.assignJob(job.id, (await makeTech(t, ["mold"])).id, true), /no Florida Electrical license/);
+    },
+  },
+  {
+    id: "LC8", section: "Licenses", name: "Assign with a plumbing license to an electrical job", expect: "Blocked: a license only covers its own trade",
+    run: async (t) => {
+      const tech = await makeTech(t, ["plumbing"]);
+      await addLicense(t, tech, { trade: "plumbing", code: "CFC" });
+      return t.rejects(t.api.assignJob((await phoneJob(t)).id, tech.id, true), /no Florida Electrical license/);
+    },
+  },
+  {
+    id: "LC9", section: "Licenses", name: "Assign with an expired license", expect: "Blocked: \u201cexpired on\u2026\u201d",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      await addLicense(t, tech, { expires: days(-3), verify: false });
+      return t.rejects(t.api.assignJob((await phoneJob(t)).id, tech.id), /expired on/);
+    },
+  },
+  {
+    id: "LC10", section: "Licenses", name: "Assign with a license that isn't verified yet", expect: "Blocked: \u201chasn't been verified on DBPR\u201d",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      await addLicense(t, tech, { verify: false });
+      return t.rejects(t.api.assignJob((await phoneJob(t)).id, tech.id), /hasn't been verified/);
+    },
+  },
+  {
+    id: "LC11", section: "Licenses", name: "Owner verifies, then assigns", expect: "Verified by the owner, assignment works",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      const { lic } = await addLicense(t, tech);
+      t.ok(lic.verified && lic.verified_by, "Not marked verified");
+      const d = await t.accepts(t.api.assignJob((await phoneJob(t)).id, tech.id));
+      t.ok(d.status === "assigned", `Status ${d.status}`);
+      return `Verified by ${lic.verified_by}; assigned`;
+    },
+  },
+  {
+    id: "LC12", section: "Licenses", name: "Expired license: verify it anyway", expect: "Refused: \u201cThis license has expired\u201d",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      const { lic } = await addLicense(t, tech, { expires: days(-3), verify: false });
+      return t.rejects(t.api.verifyLicense(tech.id, lic.id), /expired/);
+    },
+  },
+  {
+    id: "LC13", section: "Licenses", name: "Push an expired license's date into the future", expect: "Saved, but unverified again, so still blocked",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      const { lic } = await addLicense(t, tech, { expires: days(-3), verify: false });
+      const out = await t.accepts(t.api.updateLicense(tech.id, lic.id, { trade: "electrical", license_type: "EC", number: lic.number, expires_on: days(500) }));
+      t.ok(out.licenses[0].verified === false, "It became usable");
+      await t.rejects(t.api.assignJob((await phoneJob(t)).id, tech.id), /hasn't been verified/);
+      return "Unverified, still blocked";
+    },
+  },
+  {
+    id: "LC14", section: "Licenses", name: "Change a verified license's expiry", expect: "Becomes unverified",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      const { lic } = await addLicense(t, tech);
+      const out = await t.accepts(t.api.updateLicense(tech.id, lic.id, { trade: "electrical", license_type: "EC", number: lic.number, expires_on: days(600) }));
+      t.ok(out.licenses[0].verified === false, "Still verified");
+    },
+  },
+  ...[
+    ["LC15", "Change the license expiry", (t, tech, lic) => t.api.updateLicense(tech.id, lic.id, { trade: "electrical", license_type: "EC", number: lic.number, expires_on: days(600) }), /Reassign or close/],
+    ["LC16", "Remove the license", (t, tech, lic) => t.api.deleteLicense(tech.id, lic.id), /Reassign or close/],
+    ["LC17", "Deactivate the technician", (t, tech) => t.api.updateTechnician(tech.id, { active: false }), /still has open jobs/],
+    ["LC18", "Change the job's service to plumbing", (t, tech, lic, job) => t.api.updateJob(job.id, { service_code: "plumbing" }), /409|Reassign the job first|no Florida Plumbing/],
+  ].map(([id, what, action, match]) => ({
+    id, section: "Licenses: tricks while a job is open", name: `${what} while an electrical job is assigned`,
+    expect: "Refused, nothing changes",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      const { lic } = await addLicense(t, tech);
+      const job = await phoneJob(t);
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      return t.rejects(action(t, tech, lic, job), match);
+    },
+  })),
+  {
+    id: "LC19", section: "Licenses", name: "Technician history", expect: "Adding and verifying are recorded with who did it",
+    run: async (t) => {
+      const tech = await makeTech(t);
+      await addLicense(t, tech);
+      const h = await t.accepts(t.api.techHistory(tech.id));
+      const actions = h.map((x) => x.action);
+      t.ok(actions.includes("license_added") && actions.includes("license_verified"), `History: ${actions.join(", ")}`);
+      return `${h.length} entries, by ${[...new Set(h.map((x) => x.actor))].join(", ")}`;
+    },
+  },
+
+  // ---------------------------------------------------------------- Assignment
+  {
+    id: "AS1", section: "Assignment", name: "Mold job to a technician who doesn't list mold", expect: "Asks to confirm; assigns once confirmed",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "mold");
+      await t.rejects(t.api.assignJob(job.id, tech.id), /Confirm to assign anyway/);
+      const d = await t.accepts(t.api.assignJob(job.id, tech.id, true));
+      t.ok(d.status === "assigned", `Status ${d.status}`);
+    },
+  },
+  {
+    id: "AS2", section: "Assignment", name: "Phone job with a foreign customer number", expect: "Refused: US numbers only",
+    run: (t) => t.rejects(t.api.createJob({ name: t.unique("Intl "), phone: "+52 55 1234 5678", street: "123 SW 8th St", zip_code: "33130", service_code: "mold", language: "en" }), /US phone number/),
+  },
+  {
+    id: "AS3", section: "Assignment", name: "Technician with a foreign number", expect: "Refused: US numbers only",
+    run: (t) => t.rejects(t.api.createTechnician({ name: t.unique("Intl "), phone: "+923052544605", trades: ["mold"] }), /US phone number/),
+  },
+  {
+    id: "AS4", section: "Assignment", name: "Phone job with an address the lookup can't find", expect: "Allowed for dispatchers, flagged; \u201cI confirmed it\u201d clears it",
+    run: async (t) => {
+      const job = await phoneJob(t, "mold", { street: "9 Nowhere Ln" });
+      t.ok(job.address_verified === false, `Address status ${job.address_verified}`);
+      const d = await t.accepts(t.api.confirmAddress(job.id));
+      t.ok(d.address_verified === true, "Still flagged");
+    },
+  },
+  {
+    id: "AS5", section: "Assignment", name: "Phone job outside the service area (33301)", expect: "Allowed for dispatchers, flagged as outside the area",
+    run: async (t) => {
+      const job = await phoneJob(t, "mold", { zip_code: "33301" });
+      t.ok((job.address_note || "").includes("outside the service area"), `Note: ${job.address_note}`);
+    },
+  },
+
+  // ---------------------------------------------------------------- Technician view & tracking together
+  {
+    id: "TV1", section: "Technician view", name: "Full job: On my way \u2192 Arrived \u2192 Done",
+    expect: "Each tap updates the board and the customer's tracking page",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      const token = tokenOf(tech.link);
+      const tracking = tokenOf(job.tracking_url);
+      for (const step of ["en_route", "arrived", "done"]) {
+        await t.accepts(t.api.setTechJobStatus(token, job.id, step));
+        const tr = await t.api.getTracking(tracking);
+        const board = await t.api.getJob(job.id);
+        t.ok(tr.status === step && board.status === step, `After ${step}: tracking ${tr.status}, board ${board.status}`);
+      }
+      return "Tracking and board followed every step";
+    },
+  },
+  {
+    id: "TV2", section: "Technician view", name: "Skip a step (Assigned \u2192 Arrived)", expect: "Refused",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      return t.rejects(t.api.setTechJobStatus(tokenOf(tech.link), job.id, "arrived"), /409|Refresh/);
+    },
+  },
+  {
+    id: "TV3", section: "Technician view", name: "Another technician's link", expect: "Doesn't see the job and can't change it",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const other = await makeTech(t, ["mold"]);
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      const seen = await t.accepts(t.api.getTechJobs(tokenOf(other.link)));
+      t.ok(!seen.jobs.some((j) => j.id === job.id), "The other technician can see it");
+      return t.rejects(t.api.setTechJobStatus(tokenOf(other.link), job.id, "en_route"), /404|no longer assigned/);
+    },
+  },
+  {
+    id: "TV4", section: "Technician view", name: "Dispatcher presses New link", expect: "The old link stops working at once",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const fresh = await t.accepts(t.api.regenerateTechLink(tech.id));
+      await t.rejects(t.api.getTechJobs(tokenOf(tech.link)), /404|no longer active/);
+      await t.accepts(t.api.getTechJobs(tokenOf(fresh.link)));
+    },
+  },
+  {
+    id: "TV5", section: "Technician view", name: "Notes for the technician", expect: "Appear on the technician's page",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await t.accepts(t.api.updateJob(job.id, { dispatcher_notes: "Gate 4411" }));
+      const view = await t.accepts(t.api.getTechJobs(tokenOf(tech.link)));
+      t.ok(view.jobs.find((j) => j.id === job.id)?.dispatcher_notes === "Gate 4411", "Notes missing");
+    },
+  },
+
+  // ---------------------------------------------------------------- Dispatcher interventions
+  {
+    id: "DI1", section: "Dispatcher actions", name: "Unassign", expect: "Back to New, technician removed",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      const d = await t.accepts(t.api.unassignJob(job.id));
+      t.ok(d.status === "new" && !d.technician, `Status ${d.status}`);
+    },
+  },
+  {
+    id: "DI2", section: "Dispatcher actions", name: "Cancel with a reason, then reopen", expect: "Customer sees Cancelled; reopen puts it back",
+    run: async (t) => {
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.setJobStatus(job.id, "cancelled", "Customer fixed it"));
+      const tr = await t.api.getTracking(tokenOf(job.tracking_url));
+      t.ok(tr.status === "cancelled", `Tracking: ${tr.status}`);
+      const d = await t.accepts(t.api.setJobStatus(job.id, "new"));
+      t.ok(d.status === "new" && !d.cancel_reason, `Status ${d.status}`);
+    },
+  },
+  {
+    id: "DI3", section: "Dispatcher actions", name: "Assign a cancelled job", expect: "Refused: reopen it first",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.setJobStatus(job.id, "cancelled", "test"));
+      return t.rejects(t.api.assignJob(job.id, tech.id), /closed/);
+    },
+  },
+];
