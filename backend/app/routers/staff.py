@@ -1,0 +1,356 @@
+"""Dispatch board API (login required)."""
+
+import secrets
+from datetime import timedelta
+from io import BytesIO
+from pathlib import Path
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from PIL import Image, ImageOps
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..db import get_db
+from ..jobs import STATUS_LABELS, apply_status, log
+from ..licensing import assert_active_jobs_still_covered, check
+from ..models import ACTIVE_ASSIGNED, Job, License, Service, Technician, User, new_token, utcnow
+from ..notify import send_assignment_messages
+from ..routers.public import create_job, set_address
+from ..schemas import (
+    AssignIn, JobUpdateIn, LicenseIn, NoteIn, StaffJobIn, StatusIn,
+    TechnicianIn, TechnicianUpdateIn, WhatsappLogIn,
+)
+from ..security import current_user
+from ..serializers import job_detail, job_out, tech_out
+from ..trades import LICENSE_TYPE_SUGGESTIONS, trade_label
+from ..utils import normalize_phone
+
+router = APIRouter(prefix="/api", tags=["dispatch"])
+
+
+def active_counts(db: Session) -> dict[int, int]:
+    rows = db.execute(
+        select(Job.technician_id, func.count())
+        .where(Job.technician_id.is_not(None), Job.status.in_(ACTIVE_ASSIGNED))
+        .group_by(Job.technician_id)
+    ).all()
+    return {tech_id: count for tech_id, count in rows}
+
+
+def get_job(db: Session, job_id: int) -> Job:
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    return job
+
+
+def detail(db: Session, job: Job) -> dict:
+    db.refresh(job)
+    techs = db.scalars(select(Technician).where(Technician.active).order_by(Technician.name)).all()
+    return job_detail(job, list(techs), active_counts(db))
+
+
+# ---------- Jobs ----------
+
+@router.get("/jobs")
+def list_jobs(days: int = 2, q: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Open jobs, plus jobs closed in the last `days` days."""
+    since = utcnow() - timedelta(days=max(0, min(days, 90)))
+    stmt = select(Job).where(
+        or_(Job.status.not_in(("done", "cancelled")), Job.updated_at >= since)
+    )
+    if q.strip():
+        term = f"%{q.strip()}%"
+        stmt = select(Job).where(or_(
+            Job.code.ilike(term), Job.customer_name.ilike(term),
+            Job.customer_phone.ilike(term), Job.address.ilike(term),
+        ))
+    rows = db.scalars(stmt.order_by(Job.created_at.desc()).limit(500)).all()
+    return [job_out(j) for j in rows]
+
+
+@router.post("/jobs", status_code=201)
+def create_staff_job(data: StaffJobIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = create_job(db, data, "phone", user.name)
+    db.commit()
+    return detail(db, job)
+
+
+@router.get("/jobs/{job_id}")
+def read_job(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return detail(db, get_job(db, job_id))
+
+
+@router.patch("/jobs/{job_id}")
+def update_job(job_id: int, data: JobUpdateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = get_job(db, job_id)
+    changes = []
+    if data.service_code is not None and data.service_code != job.service.code:
+        service = db.scalar(select(Service).where(Service.code == data.service_code))
+        if not service:
+            raise HTTPException(status_code=422, detail="Unknown service.")
+        if job.technician and job.status in ACTIVE_ASSIGNED:
+            result = check(job.technician, service.trade)
+            if result.hard_block:
+                log(job, user.name, "blocked", f"Service change to {service.name_en} refused. {result.reason}")
+                db.commit()
+                raise HTTPException(status_code=409, detail=result.reason + " Reassign the job first.")
+        job.service_id, job.service, job.trade = service.id, service, service.trade
+        changes.append(f"service → {service.name_en}")
+    if data.name is not None:
+        job.customer_name = data.name.strip()
+        changes.append("name")
+    if data.phone is not None:
+        job.customer_phone = normalize_phone(data.phone)
+        changes.append("phone")
+    if data.street is not None or data.unit is not None or data.zip_code is not None:
+        set_address(
+            job,
+            data.street if data.street is not None else (job.street or job.address),
+            data.unit if data.unit is not None else (job.unit or ""),
+            data.zip_code if data.zip_code is not None else (job.zip_code or ""),
+            customer=False,
+        )
+        changes.append("address")
+    if data.description is not None:
+        job.description = data.description.strip()
+        changes.append("description")
+    if data.language is not None:
+        job.language = data.language
+        changes.append("language")
+    if data.dispatcher_notes is not None:
+        job.dispatcher_notes = data.dispatcher_notes.strip()
+        changes.append("notes for technician")
+    if changes:
+        job.updated_at = utcnow()
+        log(job, user.name, "edited", "Updated " + ", ".join(changes) + ".")
+    db.commit()
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/assign")
+def assign(job_id: int, data: AssignIn, bg: BackgroundTasks,
+           user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = get_job(db, job_id)
+    if job.status in ("done", "cancelled"):
+        raise HTTPException(status_code=409, detail="This job is closed. Reopen it before assigning.")
+    tech = db.get(Technician, data.technician_id)
+    if not tech:
+        raise HTTPException(status_code=404, detail="Technician not found.")
+
+    result = check(tech, job.trade)
+    if result.hard_block:
+        log(job, user.name, "blocked", f"Assignment to {tech.name} refused. {result.reason}")
+        db.commit()
+        raise HTTPException(status_code=409, detail=result.reason)
+    if result.needs_confirm and not data.allow_trade_mismatch:
+        raise HTTPException(status_code=409, detail=result.reason + " Confirm to assign anyway.")
+
+    previous = job.technician
+    job.technician_id, job.technician = tech.id, tech
+    job.notify_problem = None  # fresh messages go out for the new assignment
+    apply_status(job, "assigned")
+    text = f"Assigned to {tech.name}"
+    if previous and previous.id != tech.id:
+        text += f" (reassigned from {previous.name})"
+    text += ". Trade not on file, confirmed by dispatcher." if result.needs_confirm else "."
+    log(job, user.name, "assigned", text)
+    db.commit()
+    if settings.whatsapp_mode == "twilio":
+        bg.add_task(send_assignment_messages, job.id)
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/unassign")
+def unassign(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = get_job(db, job_id)
+    if job.status not in ACTIVE_ASSIGNED:
+        raise HTTPException(status_code=409, detail="Only open, assigned jobs can be unassigned.")
+    name = job.technician.name if job.technician else "technician"
+    job.technician_id, job.technician = None, None
+    apply_status(job, "new")
+    log(job, user.name, "unassigned", f"Removed {name}. Job is back to New.")
+    db.commit()
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/status")
+def set_status(job_id: int, data: StatusIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = get_job(db, job_id)
+    if data.status == "new" and job.technician_id:
+        raise HTTPException(status_code=409, detail="Unassign the technician to move the job back to New.")
+    if data.status in ACTIVE_ASSIGNED and job.technician:
+        # Reopening or moving a job keeps the license rule in force.
+        result = check(job.technician, job.trade)
+        if result.hard_block:
+            raise HTTPException(status_code=409, detail=result.reason + " Assign a licensed technician.")
+    old = job.status
+    apply_status(job, data.status, data.reason)
+    detail_text = f"Status {STATUS_LABELS[old]} → {STATUS_LABELS[data.status]}"
+    if data.status == "cancelled" and data.reason:
+        detail_text += f". Reason: {data.reason.strip()}"
+    log(job, user.name, "status", detail_text + ".")
+    db.commit()
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/address-confirmed")
+def confirm_address(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Dispatcher confirmed the address with the customer (e.g. by phone)."""
+    job = get_job(db, job_id)
+    job.address_verified = True
+    job.address_note = f"Confirmed with the customer by {user.name}."
+    log(job, user.name, "address", "Address confirmed with the customer.")
+    db.commit()
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/notify-handled")
+def notify_handled(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Dispatcher dealt with a failed WhatsApp message (called the person, sent it manually)."""
+    job = get_job(db, job_id)
+    if job.notify_problem:
+        log(job, user.name, "note", f"Handled: {job.notify_problem}.")
+        job.notify_problem = None
+        db.commit()
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/notes")
+def add_note(job_id: int, data: NoteIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = get_job(db, job_id)
+    log(job, user.name, "note", data.text.strip())
+    db.commit()
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/whatsapp-log")
+def whatsapp_log(job_id: int, data: WhatsappLogIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = get_job(db, job_id)
+    who = "customer" if data.target == "customer" else (job.technician.name if job.technician else "technician")
+    log(job, user.name, "whatsapp_manual", f"Opened WhatsApp to send the message to {who}.")
+    db.commit()
+    return detail(db, job)
+
+
+# ---------- Technicians ----------
+
+@router.get("/technicians")
+def list_technicians(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    counts = active_counts(db)
+    techs = db.scalars(select(Technician).order_by(Technician.active.desc(), Technician.name)).all()
+    return {
+        "technicians": [tech_out(t, counts.get(t.id, 0)) for t in techs],
+        "license_types": LICENSE_TYPE_SUGGESTIONS,
+    }
+
+
+def get_tech(db: Session, tech_id: int) -> Technician:
+    tech = db.get(Technician, tech_id)
+    if not tech:
+        raise HTTPException(status_code=404, detail="Technician not found.")
+    return tech
+
+
+def tech_response(db: Session, tech: Technician) -> dict:
+    db.refresh(tech)
+    return tech_out(tech, active_counts(db).get(tech.id, 0))
+
+
+@router.post("/technicians", status_code=201)
+def create_technician(data: TechnicianIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = Technician(name=data.name.strip(), phone=normalize_phone(data.phone), trades=sorted(set(data.trades)))
+    db.add(tech)
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.patch("/technicians/{tech_id}")
+def update_technician(tech_id: int, data: TechnicianUpdateIn,
+                      user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    if data.name is not None:
+        tech.name = data.name.strip()
+    if data.phone is not None:
+        tech.phone = normalize_phone(data.phone)
+    if data.trades is not None:
+        tech.trades = sorted(set(data.trades))
+    if data.active is False and tech.active:
+        if active_counts(db).get(tech.id):
+            raise HTTPException(status_code=409, detail=f"{tech.name} still has open jobs. Reassign or close them first.")
+    if data.active is not None:
+        tech.active = data.active
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.post("/technicians/{tech_id}/photo")
+async def upload_photo(tech_id: int, file: UploadFile = File(...),
+                       user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    raw = await file.read()
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Photo is larger than 15 MB.")
+    try:
+        img = ImageOps.exif_transpose(Image.open(BytesIO(raw))).convert("RGB")
+    except Exception:
+        raise HTTPException(status_code=422, detail="That file isn't a photo we can read. Use JPG or PNG.")
+    img = ImageOps.fit(img, (512, 512), method=Image.Resampling.LANCZOS)
+    folder = Path(settings.upload_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"tech-{tech.id}-{secrets.token_hex(6)}.jpg"
+    img.save(folder / name, "JPEG", quality=85)
+    if tech.photo:
+        (folder / tech.photo).unlink(missing_ok=True)
+    tech.photo = name
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.post("/technicians/{tech_id}/link")
+def regenerate_link(tech_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """New private link for the technician. The old link stops working immediately."""
+    tech = get_tech(db, tech_id)
+    tech.access_token = new_token()
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.post("/technicians/{tech_id}/licenses", status_code=201)
+def add_license(tech_id: int, data: LicenseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    tech.licenses.append(License(
+        trade=data.trade, license_type=data.license_type.strip(),
+        number=data.number.strip().upper(), expires_on=data.expires_on,
+    ))
+    if data.trade not in (tech.trades or []):
+        tech.trades = sorted(set((tech.trades or []) + [data.trade]))
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.put("/technicians/{tech_id}/licenses/{license_id}")
+def update_license(tech_id: int, license_id: int, data: LicenseIn,
+                   user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    lic = db.get(License, license_id)
+    if not lic or lic.technician_id != tech.id:
+        raise HTTPException(status_code=404, detail="License not found.")
+    lic.trade, lic.license_type = data.trade, data.license_type.strip()
+    lic.number, lic.expires_on = data.number.strip().upper(), data.expires_on
+    assert_active_jobs_still_covered(db, tech)
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.delete("/technicians/{tech_id}/licenses/{license_id}")
+def delete_license(tech_id: int, license_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    lic = db.get(License, license_id)
+    if not lic or lic.technician_id != tech.id:
+        raise HTTPException(status_code=404, detail="License not found.")
+    tech.licenses.remove(lic)
+    assert_active_jobs_still_covered(db, tech)
+    db.commit()
+    return tech_response(db, tech)

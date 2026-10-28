@@ -1,0 +1,69 @@
+import { ApiError } from "./error";
+
+async function req(method, path, body, isForm = false) {
+  const opts = { method, credentials: "same-origin", headers: {} };
+  if (body !== undefined) {
+    if (isForm) opts.body = body;
+    else {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+  }
+  let res;
+  try {
+    res = await fetch(path, opts);
+  } catch {
+    throw new ApiError(0, "No connection. Check the internet and try again.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    let msg = data?.detail;
+    if (Array.isArray(msg)) msg = msg.map((d) => `${d.loc?.slice(-1)[0] ?? ""}: ${d.msg}`).join(". ");
+    throw new ApiError(res.status, msg || `Something went wrong (${res.status}).`);
+  }
+  return data;
+}
+
+const enc = encodeURIComponent;
+
+export const httpApi = {
+  // public
+  getConfig: () => req("GET", "/api/config"),
+  getServices: () => req("GET", "/api/services"),
+  checkAddress: (street, zip_code) => req("POST", "/api/address/check", { street, zip_code }),
+  createRequest: (data) => req("POST", "/api/requests", data),
+  getTracking: (token) => req("GET", `/api/track/${enc(token)}`),
+  // auth
+  login: (email, password) => req("POST", "/api/auth/login", { email, password }),
+  logout: () => req("POST", "/api/auth/logout"),
+  me: () => req("GET", "/api/auth/me"),
+  // jobs
+  listJobs: (params = {}) => req("GET", `/api/jobs?${new URLSearchParams(params)}`),
+  getJob: (id) => req("GET", `/api/jobs/${id}`),
+  createJob: (data) => req("POST", "/api/jobs", data),
+  updateJob: (id, data) => req("PATCH", `/api/jobs/${id}`, data),
+  assignJob: (id, technician_id, allow_trade_mismatch = false) =>
+    req("POST", `/api/jobs/${id}/assign`, { technician_id, allow_trade_mismatch }),
+  unassignJob: (id) => req("POST", `/api/jobs/${id}/unassign`),
+  setJobStatus: (id, status, reason) => req("POST", `/api/jobs/${id}/status`, { status, reason }),
+  notifyHandled: (id) => req("POST", `/api/jobs/${id}/notify-handled`),
+  confirmAddress: (id) => req("POST", `/api/jobs/${id}/address-confirmed`),
+  addNote: (id, text) => req("POST", `/api/jobs/${id}/notes`, { text }),
+  logWhatsapp: (id, target) => req("POST", `/api/jobs/${id}/whatsapp-log`, { target }),
+  // technicians
+  listTechnicians: () => req("GET", "/api/technicians"),
+  createTechnician: (data) => req("POST", "/api/technicians", data),
+  updateTechnician: (id, data) => req("PATCH", `/api/technicians/${id}`, data),
+  uploadTechPhoto: (id, file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req("POST", `/api/technicians/${id}/photo`, fd, true);
+  },
+  regenerateTechLink: (id) => req("POST", `/api/technicians/${id}/link`),
+  addLicense: (techId, data) => req("POST", `/api/technicians/${techId}/licenses`, data),
+  updateLicense: (techId, licId, data) => req("PUT", `/api/technicians/${techId}/licenses/${licId}`, data),
+  deleteLicense: (techId, licId) => req("DELETE", `/api/technicians/${techId}/licenses/${licId}`),
+  // technician view
+  getTechJobs: (token) => req("GET", `/api/tech/${enc(token)}`),
+  setTechJobStatus: (token, jobId, status) => req("POST", `/api/tech/${enc(token)}/jobs/${jobId}/status`, { status }),
+};

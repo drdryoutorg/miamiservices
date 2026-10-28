@@ -1,0 +1,98 @@
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field
+
+Lang = Literal["en", "es"]
+Trade = Literal["hvac", "electrical", "plumbing", "water", "mold"]
+Status = Literal["new", "assigned", "en_route", "arrived", "done", "cancelled"]
+
+
+class AddressCheckIn(BaseModel):
+    street: str = Field(default="", max_length=200)
+    zip_code: str = Field(default="", max_length=10)
+
+
+class RequestIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(min_length=7, max_length=30)
+    street: str = Field(min_length=3, max_length=200)
+    unit: str = Field(default="", max_length=60)
+    zip_code: str = Field(min_length=5, max_length=10)
+    service_code: str = Field(max_length=40)
+    description: str = Field(min_length=3, max_length=2000)
+    language: Lang = "en"
+    website: str = ""  # honeypot: real people never fill this hidden field
+
+
+class StaffJobIn(BaseModel):
+    """Dispatcher entering a job taken by phone."""
+
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(min_length=7, max_length=30)
+    street: str = Field(min_length=3, max_length=200)
+    unit: str = Field(default="", max_length=60)
+    zip_code: str = Field(min_length=5, max_length=10)
+    service_code: str = Field(max_length=40)
+    description: str = Field(default="", max_length=2000)
+    language: Lang = "en"
+    dispatcher_notes: str = Field(default="", max_length=2000)
+
+
+class JobUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    street: str | None = Field(default=None, min_length=3, max_length=200)
+    unit: str | None = Field(default=None, max_length=60)
+    zip_code: str | None = Field(default=None, min_length=5, max_length=10)
+    service_code: str | None = Field(default=None, max_length=40)
+    description: str | None = Field(default=None, max_length=2000)
+    language: Lang | None = None
+    dispatcher_notes: str | None = Field(default=None, max_length=2000)
+
+
+class AssignIn(BaseModel):
+    technician_id: int
+    allow_trade_mismatch: bool = False
+
+
+class StatusIn(BaseModel):
+    status: Status
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class NoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class WhatsappLogIn(BaseModel):
+    target: Literal["customer", "technician"]
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class TechnicianIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(min_length=7, max_length=30)
+    trades: list[Trade] = Field(min_length=1)
+
+
+class TechnicianUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    trades: list[Trade] | None = Field(default=None, min_length=1)
+    active: bool | None = None
+
+
+class LicenseIn(BaseModel):
+    trade: Literal["hvac", "electrical", "plumbing"]
+    license_type: str = Field(min_length=1, max_length=80)
+    number: str = Field(min_length=3, max_length=60)
+    expires_on: date
+
+
+class TechStatusIn(BaseModel):
+    status: Literal["en_route", "arrived", "done"]

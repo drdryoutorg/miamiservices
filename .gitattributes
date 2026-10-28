@@ -1,0 +1,13 @@
+# This project is built and run on Linux, inside containers. A shell script or a
+# config file checked out with Windows line endings fails there — /bin/sh reports
+# "bad interpreter" on the CR, and PostgreSQL rejects the stray characters. So every
+# text file is stored and checked out with LF, whichever machine is used to clone it.
+* text=auto eol=lf
+
+# Binary files git must not touch
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary

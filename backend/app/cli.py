@@ -1,0 +1,101 @@
+"""Admin commands.
+
+  python -m app.cli create-dispatcher --name "Ernesto Oliva" --email info@miamirescue247.com
+  python -m app.cli set-password --email info@miamirescue247.com
+  python -m app.cli list-dispatchers
+  python -m app.cli test-whatsapp --to +13055550100 [--lang es | --tech]
+"""
+
+import argparse
+import getpass
+import sys
+
+from sqlalchemy import func, select
+
+from .db import SessionLocal
+from .models import User
+from .security import hash_password
+
+
+def ask_password() -> str:
+    password = getpass.getpass("Password (min 10 characters): ")
+    if len(password) < 10:
+        sys.exit("Password must be at least 10 characters.")
+    if getpass.getpass("Repeat password: ") != password:
+        sys.exit("Passwords don't match.")
+    return password
+
+
+def test_whatsapp(args) -> None:
+    from .config import settings
+    from .notify import twilio_ready, twilio_send
+    from .utils import normalize_phone
+
+    missing = twilio_ready()
+    if missing:
+        sys.exit("Missing in .env: " + ", ".join(missing))
+    to = normalize_phone(args.to)
+    if args.tech:
+        sid, variables = settings.twilio_template_tech, {
+            "1": "MR-TEST", "2": "Test job", "3": "123 SW 8th St, Miami, FL 33130",
+            "4": f"{settings.staff_base_url}/t/test"}
+    else:
+        sid = settings.twilio_template_customer_es if args.lang == "es" else settings.twilio_template_customer_en
+        variables = {"1": "Test", "2": "Carlos Méndez", "3": "Electrical" if args.lang == "en" else "Electricidad",
+                     "4": "MR-TEST", "5": f"{settings.public_base_url}/track/test"}
+    try:
+        msg = twilio_send(to, "", sid, variables)
+    except Exception as exc:  # noqa: BLE001
+        sys.exit(f"Twilio refused the message: {exc}")
+    print(f"Twilio accepted message {msg}. Check WhatsApp on {to}.")
+    print("If nothing arrives within a minute, look it up in Twilio Console > Monitor > Logs > Messaging.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    create = sub.add_parser("create-dispatcher")
+    create.add_argument("--name", required=True)
+    create.add_argument("--email", required=True)
+    reset = sub.add_parser("set-password")
+    reset.add_argument("--email", required=True)
+    disable = sub.add_parser("disable-dispatcher")
+    disable.add_argument("--email", required=True)
+    sub.add_parser("list-dispatchers")
+    test = sub.add_parser("test-whatsapp", help="send one sample WhatsApp through Twilio to check the setup")
+    test.add_argument("--to", required=True, help="your own phone, e.g. +13055550100")
+    test.add_argument("--lang", choices=["en", "es"], default="en")
+    test.add_argument("--tech", action="store_true", help="send the technician template instead")
+    args = parser.parse_args()
+
+    if args.cmd == "test-whatsapp":
+        test_whatsapp(args)
+        return
+
+    with SessionLocal() as db:
+        if args.cmd == "list-dispatchers":
+            for u in db.scalars(select(User).order_by(User.id)):
+                print(f"{u.id}\t{u.email}\t{u.name}\t{'active' if u.is_active else 'disabled'}")
+            return
+        user = db.scalar(select(User).where(func.lower(User.email) == args.email.lower()))
+        if args.cmd == "create-dispatcher":
+            if user:
+                sys.exit("A dispatcher with that email already exists.")
+            db.add(User(name=args.name, email=args.email.lower(), password_hash=hash_password(ask_password())))
+            db.commit()
+            print(f"Created dispatcher {args.email}")
+        elif not user:
+            sys.exit("No dispatcher with that email.")
+        elif args.cmd == "set-password":
+            user.password_hash = hash_password(ask_password())
+            user.is_active = True
+            db.commit()
+            print("Password updated.")
+        elif args.cmd == "disable-dispatcher":
+            user.is_active = False
+            db.commit()
+            print("Dispatcher disabled.")
+
+
+if __name__ == "__main__":
+    main()

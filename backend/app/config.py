@@ -1,0 +1,46 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://mr:mr@localhost:5432/mr"
+    secret_key: str = "change-me-in-production"
+    session_hours: int = 168  # dispatcher stays logged in for 7 days
+
+    # Customer-facing links (tracking) and staff links (technician view)
+    public_base_url: str = "http://localhost:5173"
+    staff_base_url: str = "http://localhost:5173"
+    cookie_secure: bool = False
+
+    # Connection pool and the query safety net (see backend/app/db.py).
+    # Keep pool_size + db_max_overflow well under the server's max_connections.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
+    db_statement_timeout_ms: int = 15000
+    db_lock_timeout_ms: int = 5000
+    db_idle_transaction_timeout_ms: int = 30000
+
+    upload_dir: str = "./uploads"
+    timezone: str = "America/New_York"
+
+    # Free US Census address lookup (no key). Turn off only if it causes problems.
+    address_lookup: bool = True
+
+    company_name: str = "Miami Rescue 24/7"
+    company_phone: str = ""  # shown on the tracking page, e.g. +13055550100
+
+    # WhatsApp: "manual" = dispatcher taps a pre-filled wa.me link (no API needed)
+    #           "twilio" = sent automatically through Twilio WhatsApp
+    whatsapp_mode: str = "manual"
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_whatsapp_from: str = ""  # e.g. +13055550100
+    # Approved WhatsApp templates (Content SIDs, HX...). Required for messages
+    # to customers who haven't written to us in the last 24 hours.
+    twilio_template_customer_en: str = ""
+    twilio_template_customer_es: str = ""
+    twilio_template_tech: str = ""
+
+
+settings = Settings()

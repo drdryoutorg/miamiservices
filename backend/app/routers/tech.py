@@ -1,0 +1,81 @@
+"""Technician view. Each technician opens a private link; no app or password."""
+
+from datetime import timedelta
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..db import get_db
+from ..jobs import STATUS_LABELS, TECH_NEXT, apply_status, log
+from ..models import ACTIVE_ASSIGNED, Job, Technician, utcnow
+from ..schemas import TechStatusIn
+from ..serializers import iso, photo_url, service_out
+
+router = APIRouter(prefix="/api/tech", tags=["technician"])
+
+
+def tech_from_token(token: str, db: Session) -> Technician:
+    tech = db.scalar(select(Technician).where(Technician.access_token == token))
+    if not tech or not tech.active:
+        raise HTTPException(status_code=404, detail="This link is no longer active. Ask dispatch for a new one.")
+    return tech
+
+
+def tech_job(j: Job) -> dict:
+    q = quote(j.address)
+    return {
+        "id": j.id,
+        "code": j.code,
+        "status": j.status,
+        "next_status": TECH_NEXT.get(j.status),
+        "customer_name": j.customer_name,
+        "customer_phone": j.customer_phone,
+        "address": j.address,
+        "apple_maps_url": f"https://maps.apple.com/?daddr={q}",
+        "google_maps_url": f"https://www.google.com/maps/dir/?api=1&destination={q}",
+        "service": service_out(j.service),
+        "trade": j.trade,
+        "description": j.description,
+        "dispatcher_notes": j.dispatcher_notes,
+        "assigned_at": iso(j.assigned_at),
+        "done_at": iso(j.done_at),
+    }
+
+
+@router.get("/{token}")
+def my_jobs(token: str, db: Session = Depends(get_db)):
+    tech = tech_from_token(token, db)
+    since = utcnow() - timedelta(hours=18)
+    jobs = db.scalars(
+        select(Job).where(
+            Job.technician_id == tech.id,
+            or_(Job.status.in_(ACTIVE_ASSIGNED), and_(Job.status == "done", Job.done_at >= since)),
+        ).order_by(Job.assigned_at)
+    ).all()
+    return {
+        "technician": {"name": tech.name, "photo_url": photo_url(tech), "trades": tech.trades or []},
+        "company_phone": settings.company_phone,
+        "jobs": [tech_job(j) for j in jobs],
+    }
+
+
+@router.post("/{token}/jobs/{job_id}/status")
+def update_status(token: str, job_id: int, data: TechStatusIn, db: Session = Depends(get_db)):
+    tech = tech_from_token(token, db)
+    job = db.get(Job, job_id)
+    if not job or job.technician_id != tech.id:
+        raise HTTPException(status_code=404, detail="This job is no longer assigned to you.")
+    if job.status == data.status:
+        return tech_job(job)  # double tap: nothing to do
+    if TECH_NEXT.get(job.status) != data.status:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This job is {STATUS_LABELS[job.status]}. Refresh to see the latest.",
+        )
+    apply_status(job, data.status)
+    log(job, tech.name, "status", f"Technician: {STATUS_LABELS[data.status]}.")
+    db.commit()
+    return tech_job(job)

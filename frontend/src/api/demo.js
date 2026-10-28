@@ -1,0 +1,584 @@
+/*
+ * In-browser stand-in for the FastAPI backend, used only by the demo build.
+ * It follows the same rules as backend/app (license hard block, status flow,
+ * technician links, WhatsApp manual links) so the screens behave like production.
+ * Data lives in this browser only.
+ */
+import { ApiError } from "./error";
+import { store } from "../lib/storage";
+import { LICENSED_TRADES, TRADES, todayMiami, tradeLabel } from "../lib/format";
+
+const KEY = "mr-demo-v3";
+const PUBLIC_BASE = "https://request.miamirescue247.com";
+const STAFF_BASE = "https://app.miamirescue247.com";
+const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES };
+
+const SERVICES = [
+  { code: "ac-repair", trade: "hvac", name_en: "AC not working / heating", name_es: "Aire acondicionado no funciona / calefacción" },
+  { code: "electrical", trade: "electrical", name_en: "Electrical problem or new line (e.g. 220V)", name_es: "Problema eléctrico o línea nueva (ej. 220V)" },
+  { code: "plumbing", trade: "plumbing", name_en: "Plumbing, leak or burst pipe", name_es: "Plomería, fuga o tubería rota" },
+  { code: "water-damage", trade: "water", name_en: "Water damage / flooding", name_es: "Daños por agua / inundación" },
+  { code: "mold", trade: "mold", name_en: "Mold", name_es: "Moho" },
+];
+const LICENSE_TYPES = {
+  electrical: ["EC (Certified Electrical Contractor)", "ER (Registered Electrical Contractor)"],
+  plumbing: ["CFC (Certified Plumbing Contractor)", "RF (Registered Plumbing Contractor)"],
+  hvac: ["CAC (Certified Air Conditioning Contractor)", "CMC (Certified Mechanical Contractor)", "RA (Registered Air Conditioning Contractor)", "RM (Registered Mechanical Contractor)"],
+};
+// Same list as backend/app/data/service_area.json (the demo can't read backend files).
+const SERVICE_ZIPS = new Set(("33010 33012 33013 33014 33015 33016 33018 33030 33031 33032 33033 33034 33035 33039 " +
+  "33054 33055 33056 33109 33122 33125 33126 33127 33128 33129 33130 33131 33132 33133 33134 33135 33136 33137 33138 " +
+  "33139 33140 33141 33142 33143 33144 33145 33146 33147 33149 33150 33154 33155 33156 33157 33158 33160 33161 33162 " +
+  "33165 33166 33167 33168 33169 33170 33172 33173 33174 33175 33176 33177 33178 33179 33180 33181 33182 33183 33184 " +
+  "33185 33186 33187 33189 33190 33193 33194 33195 33196").split(" "));
+
+const STATUS_LABELS = { new: "New", assigned: "Assigned", en_route: "On the way", arrived: "Arrived", done: "Done", cancelled: "Cancelled" };
+const FLOW = ["new", "assigned", "en_route", "arrived", "done"];
+const ACTIVE = ["assigned", "en_route", "arrived"];
+const TECH_NEXT = { assigned: "en_route", en_route: "arrived", arrived: "done" };
+
+const fail = (status, message) => { throw new ApiError(status, message); };
+// Like fail(), but changes made so far (e.g. the "blocked" audit entry) are kept.
+const failKeep = (status, message) => { const e = new ApiError(status, message); e.keep = true; throw e; };
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+function newToken() {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+  const bytes = new Uint8Array(22);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % 64]).join("");
+}
+const isoAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+const now = () => new Date().toISOString();
+function addDays(ymd, n) {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function avatar(name, hue) {
+  const initials = name.split(" ").map((p) => p[0]).slice(0, 2).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="hsl(${hue} 45% 38%)"/><circle cx="48" cy="38" r="17" fill="hsl(${hue} 40% 82%)"/><path d="M16 96c4-22 18-31 32-31s28 9 32 31z" fill="hsl(${hue} 40% 82%)"/><text x="48" y="44" font-family="Arial" font-weight="700" font-size="15" text-anchor="middle" fill="hsl(${hue} 45% 30%)">${initials}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function seed() {
+  const today = todayMiami();
+  const techs = [
+    { id: 1, name: "Carlos Méndez", phone: "+13055550111", trades: ["electrical"], photo_url: avatar("Carlos Méndez", 205), active: true, access_token: newToken(),
+      licenses: [{ id: 1, trade: "electrical", license_type: "EC (Certified Electrical Contractor)", number: "EC13008123", expires_on: addDays(today, 400) }] },
+    { id: 2, name: "Yolanda Pérez", phone: "+13055550122", trades: ["hvac"], photo_url: avatar("Yolanda Pérez", 15), active: true, access_token: newToken(),
+      licenses: [{ id: 2, trade: "hvac", license_type: "CAC (Certified Air Conditioning Contractor)", number: "CAC1819944", expires_on: addDays(today, 210) }] },
+    { id: 3, name: "Rafael Ortiz", phone: "+13055550133", trades: ["hvac", "electrical"], photo_url: avatar("Rafael Ortiz", 150), active: true, access_token: newToken(),
+      licenses: [{ id: 3, trade: "hvac", license_type: "RA (Registered Air Conditioning Contractor)", number: "RA0067120", expires_on: addDays(today, -9) }] },
+    { id: 4, name: "Luis Herrera", phone: "+13055550144", trades: ["plumbing"], photo_url: avatar("Luis Herrera", 260), active: true, access_token: newToken(),
+      licenses: [{ id: 4, trade: "plumbing", license_type: "CFC (Certified Plumbing Contractor)", number: "CFC1428765", expires_on: addDays(today, 18) }] },
+    { id: 5, name: "Ana Castillo", phone: "+13055550155", trades: ["water", "mold"], photo_url: avatar("Ana Castillo", 330), active: true, access_token: newToken(), licenses: [] },
+  ];
+  const svc = (code) => SERVICES.find((s) => s.code === code);
+  const job = (id, code, status, techId, minutes, extra) => {
+    const s = svc(code);
+    const created = isoAgo(minutes);
+    const { street, unit = "", zip, verified = true, ...more } = extra;
+    extra = {
+      ...more, street, unit, zip_code: zip, address: formatAddress(street, unit, zip),
+      address_verified: verified, lat: verified ? 25.77 : null, lon: verified ? -80.19 : null,
+      address_note: verified ? `Verified: ${street.toUpperCase()}, FL, ${zip}. (Demo: simulated lookup)` : "Address not found in the US Census address database. Call the customer to confirm it.",
+    };
+    const j = {
+      id, code: `MR-${1000 + id}`, tracking_token: newToken(), service_code: code, trade: s.trade,
+      status: "new", technician_id: null, dispatcher_notes: "", cancel_reason: null, source: "web", language: "en",
+      created_at: created, updated_at: created, assigned_at: null, en_route_at: null, arrived_at: null, done_at: null, cancelled_at: null,
+      events: [{ id: id * 10, at: created, actor: "Customer", kind: "created", detail: "Request received (web form)." }],
+      ...extra,
+    };
+    if (techId) {
+      j.technician_id = techId;
+      const steps = FLOW.slice(1, FLOW.indexOf(status) + 1);
+      steps.forEach((st, i) => { j[`${st}_at`] = isoAgo(minutes - 4 - i * 9); });
+      j.status = status;
+      j.updated_at = j[`${status}_at`];
+      j.events.push({ id: id * 10 + 1, at: j.assigned_at, actor: "Ernesto Oliva", kind: "assigned", detail: `Assigned to ${techs.find((t) => t.id === techId).name}.` });
+    }
+    return j;
+  };
+  const jobs = [
+    job(1, "ac-repair", "new", null, 14, { customer_name: "Marisol Gutiérrez", customer_phone: "+13055550178", street: "1450 Brickell Bay Dr", unit: "Apt 2104", zip: "33131", description: "El aire dejó de enfriar y la casa está a 88 grados. Tengo un bebé.", language: "es" }),
+    job(2, "electrical", "new", null, 3, { customer_name: "David Klein", customer_phone: "+17865550123", street: "4120 Granda Blvd", zip: "33146", verified: false, description: "Need a 220V line run for a new dryer tonight if possible." }),
+    job(3, "plumbing", "assigned", 4, 41, { customer_name: "Patricia Rowe", customer_phone: "+13055550190", street: "880 NE 79th St", zip: "33138", description: "Pipe under kitchen sink burst, water shut off at the main.", dispatcher_notes: "Customer already shut off the water main." }),
+    job(4, "water-damage", "en_route", 5, 63, { customer_name: "Jorge Salinas", customer_phone: "+13055550167", street: "2301 SW 27th Ave", zip: "33145", description: "Se inundó el baño y el pasillo por el calentador.", language: "es", dispatcher_notes: "Gate code 4411. Park in visitor spot 3." }),
+    job(5, "ac-repair", "done", 2, 260, { customer_name: "Hannah Brooks", customer_phone: "+13055550199", street: "300 Alton Rd", zip: "33139", description: "AC blowing warm air." }),
+  ];
+  return { seq: { job: 5, tech: 5, lic: 4, event: 100 }, technicians: techs, jobs, session: null };
+}
+
+let db = load();
+function load() {
+  try {
+    const parsed = JSON.parse(store.get(KEY) || "null");
+    if (parsed && parsed.jobs && parsed.technicians) return parsed;
+  } catch { /* fall through */ }
+  const fresh = seed();
+  store.set(KEY, JSON.stringify(fresh));
+  return fresh;
+}
+const save = () => store.set(KEY, JSON.stringify(db));
+export function resetDemo() { const session = db.session; db = seed(); db.session = session; save(); }
+export const demoTechnicians = () => db.technicians.map((t) => ({ id: t.id, name: t.name, token: t.access_token, active: t.active }));
+export const demoJobs = () => db.jobs.map((j) => ({ code: j.code, token: j.tracking_token, customer: j.customer_name }));
+
+// ---------- same rules as the backend ----------
+
+function normalizePhone(raw = "") {
+  raw = raw.trim();
+  const digits = raw.replace(/\D/g, "");
+  let n;
+  if (raw.startsWith("+")) n = `+${digits}`;
+  else if (digits.length === 10) n = `+1${digits}`;
+  else if (digits.length === 11 && digits.startsWith("1")) n = `+${digits}`;
+  else n = `+${digits}`;
+  if (n.length < 11 || n.length > 16) fail(422, "Enter a valid phone number, for example 305 555 0100.");
+  return n;
+}
+
+function check(tech, trade, on = todayMiami()) {
+  const label = tradeLabel(trade);
+  if (!tech.active) return { ok: false, hard_block: true, needs_confirm: false, reason: `${tech.name} is inactive.` };
+  if (LICENSED_TRADES.includes(trade)) {
+    const matching = tech.licenses.filter((l) => l.trade === trade && l.number.trim());
+    const valid = matching.filter((l) => l.expires_on >= on);
+    if (valid.length) {
+      const l = valid.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
+      return { ok: true, hard_block: false, needs_confirm: false, reason: `Florida ${label} license ${l.number}, valid until ${l.expires_on}.` };
+    }
+    if (matching.length) {
+      const l = matching.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
+      return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${tech.name}'s Florida ${label} license ${l.number} expired on ${l.expires_on}.` };
+    }
+    return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${tech.name} has no Florida ${label} license on record.` };
+  }
+  if (tech.trades.includes(trade)) return { ok: true, hard_block: false, needs_confirm: false, reason: `${label} technician.` };
+  return { ok: false, hard_block: false, needs_confirm: true, reason: `${label} is not listed in ${tech.name}'s trades.` };
+}
+
+const cleanZip = (raw = "") => (raw.trim().match(/^(\d{5})(-\d{4})?$/) || [])[1] || null;
+function formatAddress(street, unit, zip) {
+  return [street.trim(), unit.trim(), `FL ${zip}`].filter(Boolean).join(", ");
+}
+// Simulated Census lookup: the published demo can't reach census.gov. An address "exists" if it
+// starts with a house number and doesn't contain "nowhere". The real backend calls the Census API.
+function lookup(street, zip) {
+  const found = /^\d+\s+\S+/.test(street.trim()) && !/nowhere/i.test(street);
+  return found
+    ? { verified: true, note: `Verified: ${street.trim().toUpperCase()}, FL, ${zip}. (Demo: simulated lookup)`, lat: 25.77, lon: -80.19 }
+    : { verified: false, note: "Address not found in the US Census address database. Call the customer to confirm it.", lat: null, lon: null };
+}
+function setAddress(job, street, unit, zipRaw, customer) {
+  const zip = cleanZip(zipRaw);
+  if (!zip) fail(422, "Enter a 5-digit ZIP code.");
+  const notes = [];
+  if (!SERVICE_ZIPS.has(zip)) {
+    if (customer) fail(422, "out_of_area");
+    notes.push(`ZIP ${zip} is outside the service area.`);
+  }
+  const r = lookup(street, zip);
+  notes.unshift(r.note);
+  Object.assign(job, {
+    street: street.trim(), unit: (unit || "").trim(), zip_code: zip, address: formatAddress(street, unit || "", zip),
+    address_verified: r.verified, address_note: notes.join(" ").slice(0, 300), lat: r.lat, lon: r.lon,
+  });
+}
+
+function applyStatus(job, status, reason) {
+  const t = now();
+  if (status === "cancelled") {
+    job.cancelled_at = t;
+    job.cancel_reason = (reason || "").trim() || null;
+  } else {
+    if (status !== "new" && !job.technician_id) fail(409, "Assign a technician first.");
+    job.cancelled_at = null;
+    job.cancel_reason = null;
+    const pos = FLOW.indexOf(status);
+    FLOW.slice(1).forEach((step, i) => {
+      const idx = i + 1;
+      if (idx <= pos && !job[`${step}_at`]) job[`${step}_at`] = t;
+      else if (idx > pos) job[`${step}_at`] = null;
+    });
+  }
+  job.status = status;
+  job.updated_at = t;
+}
+
+function log(job, actor, kind, detail) {
+  db.seq.event += 1;
+  job.events.push({ id: db.seq.event, at: now(), actor, kind, detail });
+}
+
+const techById = (id) => db.technicians.find((t) => t.id === id);
+const serviceOf = (code) => SERVICES.find((s) => s.code === code);
+const activeCount = (techId) => db.jobs.filter((j) => j.technician_id === techId && ACTIVE.includes(j.status)).length;
+const trackingUrl = (j) => `${PUBLIC_BASE}/track/${j.tracking_token}`;
+const techUrl = (token) => `${STAFF_BASE}/t/${token}`;
+const firstName = (n) => (n || "").trim().split(" ")[0];
+const waLink = (phone, text) => `https://wa.me/${phone.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
+
+function licenseOut(l) {
+  const days = Math.round((new Date(`${l.expires_on}T12:00:00Z`) - new Date(`${todayMiami()}T12:00:00Z`)) / 86400000);
+  return { ...l, expired: days < 0, expires_soon: days >= 0 && days <= 30 };
+}
+const techSummary = (t) => (t ? { id: t.id, name: t.name, phone: t.phone, trades: t.trades, photo_url: t.photo_url } : null);
+const techOut = (t) => ({ ...techSummary(t), active: t.active, licenses: t.licenses.map(licenseOut), link: techUrl(t.access_token), active_jobs: activeCount(t.id) });
+
+function jobOut(j) {
+  const { events, tracking_token, service_code, technician_id, ...rest } = j;
+  return { ...clone(rest), service: serviceOf(service_code), technician: techSummary(techById(technician_id)), tracking_url: trackingUrl(j) };
+}
+
+function manualLinks(j) {
+  const tech = techById(j.technician_id);
+  if (!tech) return [];
+  const lang = j.language === "es" ? "es" : "en";
+  const name = firstName(j.customer_name);
+  const trade = tradeLabel(j.trade, lang);
+  const customer = lang === "es"
+    ? `${CONFIG.company_name}: Hola ${name}, ${tech.name} (${trade}) fue asignado a su solicitud ${j.code}. Vea el estado aquí: ${trackingUrl(j)} Gracias por confiar en nosotros.`
+    : `${CONFIG.company_name}: Hi ${name}, ${tech.name} (${trade}) has been assigned to your request ${j.code}. Follow the status here: ${trackingUrl(j)} Thank you for choosing us.`;
+  const techText = `New job ${j.code}: ${serviceOf(j.service_code).name_en} at ${j.address}. Open your jobs: ${techUrl(tech.access_token)} Drive safe.`;
+  return [
+    { target: "customer", label: "Send tracking link to customer", to: j.customer_phone, text: customer, link: waLink(j.customer_phone, customer) },
+    { target: "technician", label: `Send job to ${tech.name}`, to: tech.phone, text: techText, link: waLink(tech.phone, techText) },
+  ];
+}
+
+function detail(j) {
+  const candidates = db.technicians.filter((t) => t.active).map((t) => ({ ...techSummary(t), active_jobs: activeCount(t.id), ...check(t, j.trade) }));
+  candidates.sort((a, b) => (a.hard_block - b.hard_block) || (a.needs_confirm - b.needs_confirm) || (a.active_jobs - b.active_jobs) || a.name.localeCompare(b.name));
+  return { ...jobOut(j), events: clone(j.events), candidates, whatsapp: manualLinks(j), whatsapp_mode: "manual" };
+}
+
+function requireSession() {
+  if (!db.session) fail(401, "Log in to continue.");
+  return db.session;
+}
+function getJob(id) {
+  const j = db.jobs.find((x) => x.id === Number(id));
+  if (!j) fail(404, "Job not found.");
+  return j;
+}
+function getTech(id) {
+  const t = techById(Number(id));
+  if (!t) fail(404, "Technician not found.");
+  return t;
+}
+function assertActiveJobsCovered(tech) {
+  for (const j of db.jobs.filter((x) => x.technician_id === tech.id && ACTIVE.includes(x.status))) {
+    if (check(tech, j.trade).hard_block) {
+      fail(409, `${tech.name} is assigned to ${j.code} (${tradeLabel(j.trade)}). This change would leave that job without a valid license. Reassign or close ${j.code} first.`);
+    }
+  }
+}
+function validate(cond, message) { if (!cond) fail(422, message); }
+
+function createJob(data, source, actor) {
+  const s = serviceOf(data.service_code);
+  validate(s, "Choose a service from the list.");
+  validate((data.name || "").trim().length >= 1, "Enter the customer's name.");
+  validate((data.street || "").trim().length >= 3, "Enter the street address.");
+  db.seq.job += 1;
+  const t = now();
+  const j = {
+    id: db.seq.job, code: `MR-${1000 + db.seq.job}`, tracking_token: newToken(),
+    customer_name: data.name.trim(), customer_phone: normalizePhone(data.phone),
+    service_code: s.code, trade: s.trade, description: (data.description || "").trim(), language: data.language || "en", source,
+    status: "new", technician_id: null, dispatcher_notes: (data.dispatcher_notes || "").trim(), cancel_reason: null,
+    created_at: t, updated_at: t, assigned_at: null, en_route_at: null, arrived_at: null, done_at: null, cancelled_at: null, events: [],
+  };
+  setAddress(j, data.street, data.unit, data.zip_code, source === "web");
+  log(j, actor, "created", `Request received (${source === "web" ? "web form" : "phone"}).`);
+  db.jobs.push(j);
+  return j;
+}
+
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new ApiError(422, "That file isn't a photo we can read. Use JPG or PNG."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new ApiError(422, "That file isn't a photo we can read. Use JPG or PNG."));
+      img.onload = () => {
+        const size = 256;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        const side = Math.min(img.width, img.height);
+        canvas.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// Each call is a transaction: on error everything rolls back, like the real database.
+const run = async (fn) => {
+  await new Promise((r) => setTimeout(r, 120)); // feel like a network call
+  const snapshot = JSON.stringify(db);
+  try {
+    const out = fn();
+    save();
+    return clone(out);
+  } catch (e) {
+    if (e.keep) save();
+    else db = JSON.parse(snapshot);
+    throw e;
+  }
+};
+
+export const demoApi = {
+  getConfig: () => run(() => CONFIG),
+  getServices: () => run(() => SERVICES),
+  checkAddress: (street, zipRaw) => run(() => {
+    const zip = cleanZip(zipRaw);
+    if (!zip) return { zip_valid: false, in_area: false, verified: null, suggestion: null };
+    if (!SERVICE_ZIPS.has(zip)) return { zip_valid: true, in_area: false, verified: null, suggestion: null };
+    const r = lookup(street, zip);
+    return { zip_valid: true, in_area: true, verified: r.verified, suggestion: r.verified ? formatAddress(street, "", zip) : null };
+  }),
+  createRequest: (data) => run(() => {
+    if (data.website) return { code: "MR-0000", tracking_token: "x" };
+    validate((data.description || "").trim().length >= 3, "Describe the problem.");
+    const j = createJob(data, "web", "Customer");
+    return { code: j.code, tracking_token: j.tracking_token };
+  }),
+  getTracking: (token) => run(() => {
+    const j = db.jobs.find((x) => x.tracking_token === token);
+    if (!j) fail(404, "We couldn't find this request.");
+    const t = j.status !== "new" ? techById(j.technician_id) : null;
+    return {
+      code: j.code, status: j.status, language: j.language, service: serviceOf(j.service_code), trade: j.trade,
+      customer_first_name: firstName(j.customer_name),
+      technician: t ? { name: t.name, trades: t.trades, photo_url: t.photo_url } : null,
+      created_at: j.created_at, assigned_at: j.assigned_at, en_route_at: j.en_route_at, arrived_at: j.arrived_at, done_at: j.done_at, cancelled_at: j.cancelled_at,
+      company_phone: CONFIG.company_phone, company_name: CONFIG.company_name,
+    };
+  }),
+
+  login: (email, password) => run(() => {
+    if (email.trim().toLowerCase() !== "ernesto@miamirescue247.com" || password !== "pilot2026") fail(401, "Email or password is incorrect.");
+    db.session = { id: 1, name: "Ernesto Oliva", email: "ernesto@miamirescue247.com" };
+    return db.session;
+  }),
+  logout: () => run(() => { db.session = null; return { ok: true }; }),
+  me: () => run(() => requireSession()),
+
+  listJobs: (params = {}) => run(() => {
+    requireSession();
+    const since = Date.now() - (Number(params.days ?? 2)) * 86400000;
+    const q = (params.q || "").trim().toLowerCase();
+    let rows = db.jobs.filter((j) => !["done", "cancelled"].includes(j.status) || new Date(j.updated_at).getTime() >= since);
+    if (q) rows = db.jobs.filter((j) => [j.code, j.customer_name, j.customer_phone, j.address].some((v) => v.toLowerCase().includes(q)));
+    return rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map(jobOut);
+  }),
+  getJob: (id) => run(() => { requireSession(); return detail(getJob(id)); }),
+  createJob: (data) => run(() => { const u = requireSession(); return detail(createJob(data, "phone", u.name)); }),
+  updateJob: (id, data) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    const changes = [];
+    if (data.service_code && data.service_code !== j.service_code) {
+      const s = serviceOf(data.service_code);
+      validate(s, "Unknown service.");
+      const tech = techById(j.technician_id);
+      if (tech && ACTIVE.includes(j.status)) {
+        const r = check(tech, s.trade);
+        if (r.hard_block) {
+          log(j, u.name, "blocked", `Service change to ${s.name_en} refused. ${r.reason}`);
+          failKeep(409, `${r.reason} Reassign the job first.`);
+        }
+      }
+      j.service_code = s.code;
+      j.trade = s.trade;
+      changes.push(`service → ${s.name_en}`);
+    }
+    if (data.name != null) { validate(data.name.trim(), "Enter the customer's name."); j.customer_name = data.name.trim(); changes.push("name"); }
+    if (data.phone != null) { j.customer_phone = normalizePhone(data.phone); changes.push("phone"); }
+    if (data.street != null || data.unit != null || data.zip_code != null) {
+      setAddress(j, data.street ?? j.street, data.unit ?? j.unit, data.zip_code ?? j.zip_code, false);
+      changes.push("address");
+    }
+    if (data.description != null) { j.description = data.description.trim(); changes.push("description"); }
+    if (data.language != null) { j.language = data.language; changes.push("language"); }
+    if (data.dispatcher_notes != null) { j.dispatcher_notes = data.dispatcher_notes.trim(); changes.push("notes for technician"); }
+    if (changes.length) { j.updated_at = now(); log(j, u.name, "edited", `Updated ${changes.join(", ")}.`); }
+    return detail(j);
+  }),
+  assignJob: (id, technicianId, allowMismatch = false) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    if (["done", "cancelled"].includes(j.status)) fail(409, "This job is closed. Reopen it before assigning.");
+    const tech = getTech(technicianId);
+    const r = check(tech, j.trade);
+    if (r.hard_block) {
+      log(j, u.name, "blocked", `Assignment to ${tech.name} refused. ${r.reason}`);
+      failKeep(409, r.reason);
+    }
+    if (r.needs_confirm && !allowMismatch) fail(409, `${r.reason} Confirm to assign anyway.`);
+    const prev = techById(j.technician_id);
+    j.technician_id = tech.id;
+    applyStatus(j, "assigned");
+    let text = `Assigned to ${tech.name}`;
+    if (prev && prev.id !== tech.id) text += ` (reassigned from ${prev.name})`;
+    text += r.needs_confirm ? ". Trade not on file, confirmed by dispatcher." : ".";
+    log(j, u.name, "assigned", text);
+    return detail(j);
+  }),
+  unassignJob: (id) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    if (!ACTIVE.includes(j.status)) fail(409, "Only open, assigned jobs can be unassigned.");
+    const name = techById(j.technician_id)?.name ?? "technician";
+    j.technician_id = null;
+    applyStatus(j, "new");
+    log(j, u.name, "unassigned", `Removed ${name}. Job is back to New.`);
+    return detail(j);
+  }),
+  setJobStatus: (id, status, reason) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    if (status === "new" && j.technician_id) fail(409, "Unassign the technician to move the job back to New.");
+    const tech = techById(j.technician_id);
+    if (ACTIVE.includes(status) && tech) {
+      const r = check(tech, j.trade);
+      if (r.hard_block) fail(409, `${r.reason} Assign a licensed technician.`);
+    }
+    const old = j.status;
+    applyStatus(j, status, reason);
+    let text = `Status ${STATUS_LABELS[old]} → ${STATUS_LABELS[status]}`;
+    if (status === "cancelled" && reason) text += `. Reason: ${reason.trim()}`;
+    log(j, u.name, "status", `${text}.`);
+    return detail(j);
+  }),
+  notifyHandled: (id) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    if (j.notify_problem) { log(j, u.name, "note", `Handled: ${j.notify_problem}.`); j.notify_problem = null; }
+    return detail(j);
+  }),
+  confirmAddress: (id) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    j.address_verified = true;
+    j.address_note = `Confirmed with the customer by ${u.name}.`;
+    log(j, u.name, "address", "Address confirmed with the customer.");
+    return detail(j);
+  }),
+  addNote: (id, text) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    validate(text.trim(), "Write a note first.");
+    log(j, u.name, "note", text.trim());
+    return detail(j);
+  }),
+  logWhatsapp: (id, target) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    const who = target === "customer" ? "customer" : techById(j.technician_id)?.name ?? "technician";
+    log(j, u.name, "whatsapp_manual", `Opened WhatsApp to send the message to ${who}.`);
+    return detail(j);
+  }),
+
+  listTechnicians: () => run(() => {
+    requireSession();
+    const techs = [...db.technicians].sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
+    return { technicians: techs.map(techOut), license_types: LICENSE_TYPES };
+  }),
+  createTechnician: (data) => run(() => {
+    requireSession();
+    validate((data.name || "").trim(), "Enter the technician's name.");
+    validate(data.trades?.length, "Pick at least one trade.");
+    db.seq.tech += 1;
+    const t = { id: db.seq.tech, name: data.name.trim(), phone: normalizePhone(data.phone), trades: [...new Set(data.trades)].sort(), photo_url: null, active: true, access_token: newToken(), licenses: [] };
+    db.technicians.push(t);
+    return techOut(t);
+  }),
+  updateTechnician: (id, data) => run(() => {
+    requireSession();
+    const t = getTech(id);
+    if (data.name != null) t.name = data.name.trim();
+    if (data.phone != null) t.phone = normalizePhone(data.phone);
+    if (data.trades != null) { validate(data.trades.length, "Pick at least one trade."); t.trades = [...new Set(data.trades)].sort(); }
+    if (data.active === false && t.active && activeCount(t.id)) fail(409, `${t.name} still has open jobs. Reassign or close them first.`);
+    if (data.active != null) t.active = data.active;
+    return techOut(t);
+  }),
+  uploadTechPhoto: async (id, file) => {
+    requireSession();
+    const t = getTech(id);
+    t.photo_url = await readImage(file);
+    return run(() => techOut(t));
+  },
+  regenerateTechLink: (id) => run(() => { requireSession(); const t = getTech(id); t.access_token = newToken(); return techOut(t); }),
+  addLicense: (techId, data) => run(() => {
+    requireSession();
+    const t = getTech(techId);
+    validate(LICENSED_TRADES.includes(data.trade), "Pick a licensed trade.");
+    validate((data.license_type || "").trim(), "Enter the license type.");
+    validate((data.number || "").trim().length >= 3, "Enter the license number.");
+    validate(/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on || ""), "Enter the expiry date.");
+    db.seq.lic += 1;
+    t.licenses.push({ id: db.seq.lic, trade: data.trade, license_type: data.license_type.trim(), number: data.number.trim().toUpperCase(), expires_on: data.expires_on });
+    if (!t.trades.includes(data.trade)) t.trades = [...t.trades, data.trade].sort();
+    return techOut(t);
+  }),
+  updateLicense: (techId, licId, data) => run(() => {
+    requireSession();
+    const t = getTech(techId);
+    const l = t.licenses.find((x) => x.id === Number(licId));
+    if (!l) fail(404, "License not found.");
+    Object.assign(l, { trade: data.trade, license_type: data.license_type.trim(), number: data.number.trim().toUpperCase(), expires_on: data.expires_on });
+    assertActiveJobsCovered(t);
+    return techOut(t);
+  }),
+  deleteLicense: (techId, licId) => run(() => {
+    requireSession();
+    const t = getTech(techId);
+    t.licenses = t.licenses.filter((x) => x.id !== Number(licId));
+    assertActiveJobsCovered(t);
+    return techOut(t);
+  }),
+
+  getTechJobs: (token) => run(() => {
+    const t = db.technicians.find((x) => x.access_token === token);
+    if (!t || !t.active) fail(404, "This link is no longer active. Ask dispatch for a new one.");
+    const since = Date.now() - 18 * 3600000;
+    const jobs = db.jobs
+      .filter((j) => j.technician_id === t.id && (ACTIVE.includes(j.status) || (j.status === "done" && new Date(j.done_at).getTime() >= since)))
+      .sort((a, b) => (a.assigned_at > b.assigned_at ? 1 : -1))
+      .map(techJob);
+    return { technician: { name: t.name, photo_url: t.photo_url, trades: t.trades }, company_phone: CONFIG.company_phone, jobs };
+  }),
+  setTechJobStatus: (token, jobId, status) => run(() => {
+    const t = db.technicians.find((x) => x.access_token === token);
+    if (!t || !t.active) fail(404, "This link is no longer active. Ask dispatch for a new one.");
+    const j = db.jobs.find((x) => x.id === Number(jobId));
+    if (!j || j.technician_id !== t.id) fail(404, "This job is no longer assigned to you.");
+    if (j.status === status) return techJob(j);
+    if (TECH_NEXT[j.status] !== status) fail(409, `This job is ${STATUS_LABELS[j.status]}. Refresh to see the latest.`);
+    applyStatus(j, status);
+    log(j, t.name, "status", `Technician: ${STATUS_LABELS[status]}.`);
+    return techJob(j);
+  }),
+};
+
+function techJob(j) {
+  const q = encodeURIComponent(j.address);
+  return {
+    id: j.id, code: j.code, status: j.status, next_status: TECH_NEXT[j.status] ?? null,
+    customer_name: j.customer_name, customer_phone: j.customer_phone, address: j.address,
+    apple_maps_url: `https://maps.apple.com/?daddr=${q}`,
+    google_maps_url: `https://www.google.com/maps/dir/?api=1&destination=${q}`,
+    service: serviceOf(j.service_code), trade: j.trade, description: j.description, dispatcher_notes: j.dispatcher_notes,
+    assigned_at: j.assigned_at, done_at: j.done_at,
+  };
+}

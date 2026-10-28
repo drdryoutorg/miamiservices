@@ -1,0 +1,282 @@
+# Miami Rescue 24/7: dispatch platform (pilot)
+
+The smallest version of our own platform that runs real jobs:
+
+1. **Customer request form** (English/Spanish): name, phone, street, unit, ZIP, service, description. Goes straight into the system. The address is checked (see below).
+2. **Dispatch board** (login): requests by status (New, Assigned, On the way, Arrived, Done, Cancelled), manual assignment, technicians with trades and Florida licenses.
+3. **Technician view** (mobile web, no app): assigned jobs, big status buttons, one tap to call the customer or open Maps.
+4. **Customer tracking link** (sent by WhatsApp): technician photo, name and trade, plus the job status.
+
+Not in the pilot: payments, native apps, automatic dispatch, customer accounts, Service Fusion, live GPS.
+
+## The Florida license rule
+
+Electrical, plumbing and HVAC jobs can **never** be assigned to a technician without a matching,
+unexpired Florida license on record. This is enforced in the backend (`backend/app/licensing.py`),
+not just hidden in the screen, and no one can override it, emergencies included. It also blocks the
+ways around it:
+
+- changing an assigned job's service to a licensed trade the technician isn't licensed for
+- removing a license, or changing its expiry or trade, while the technician has an open job that needs it
+- reopening a closed job for a technician whose license has since expired
+
+Every refused attempt is recorded in the job's Activity log. A license is valid through its
+expiry date on the Miami calendar. Water and mold jobs need no license; assigning one to a technician
+who doesn't list that trade asks the dispatcher to confirm first.
+
+## Address checks
+
+1. **Service area:** the ZIP must be 5 digits and listed in `backend/app/data/service_area.json`
+   (every home-delivery ZIP in Miami-Dade County; PO-box ZIPs are left out; **confirm with Ernesto**
+   whether they also cover any of Broward). Customers outside it see a clear
+   message with the phone number. Dispatchers can still enter any address; it is flagged.
+2. **Street lookup:** the address is checked in the free US Census Bureau geocoder (no API key).
+   If it isn't found, the customer sees "check it, or send anyway", so typos are caught but
+   emergencies are never blocked (new construction is sometimes missing from Census data).
+3. **Never blocking:** if the Census service is slow or down, the request goes through as
+   "Address not checked".
+4. **Dispatch board:** cards show "Address not found" or "Address not checked". The job panel shows
+   the details and an **I confirmed it with the customer** button.
+5. **Coordinates:** verified addresses store latitude/longitude, ready for the map and GPS phase.
+
+Set `ADDRESS_LOOKUP=false` in `.env` to turn the Census lookup off.
+
+## How it's built
+
+| Part | Tech |
+|---|---|
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic migrations |
+| Database | PostgreSQL 16 |
+| Frontend | React 18, Vite, Tailwind CSS |
+| Web server | Caddy (automatic HTTPS, serves the app, proxies `/api`) |
+| Hosting | One DigitalOcean droplet, Docker Compose |
+| WhatsApp | Manual pre-filled links now; Twilio when approved (one setting) |
+
+```
+backend/
+  app/
+    main.py            app setup; syncs services on start
+    models.py          users, services, technicians, licenses, jobs, job_events
+    licensing.py       the Florida license rule (the only place that decides)
+    jobs.py            status changes
+    notify.py          WhatsApp messages (manual links + Twilio)
+    routers/           public (form, tracking), auth, staff (board), tech (technician view)
+    data/services.json the services customers can pick (edit this file to change them)
+    cli.py             create dispatcher logins
+  migrations/          Alembic database migrations
+  tests/               pytest suite (runs against PostgreSQL)
+frontend/
+  src/pages/           RequestPage, TrackPage, TechPage, dispatch/*
+  src/api/http.js      talks to the backend
+  src/api/demo.js      in-browser stand-in backend for the clickable demo only
+deploy/Caddyfile
+deploy/postgres.conf     database settings tuned for the droplet
+deploy/backup/           dump, verify, restore (the backup sidecar)
+deploy/db/               creates the mr_test database for the local stack
+docker-compose.yml       the droplet
+docker-compose.dev.yml   the whole stack locally, PostgreSQL included
+docs/whatsapp-templates.md
+```
+
+Addresses: the request form lives at `request.miamirescue247.com`; the dispatch board at
+`app.miamirescue247.com` (also `/dispatch`). Technicians get `app.miamirescue247.com/t/<private-code>`;
+customers get `request.miamirescue247.com/track/<private-code>`.
+
+## Deploy on the DigitalOcean droplet
+
+1. **Droplet:** Ubuntu 24.04, Basic Regular, 2 vCPU / 4 GB ($24/month), US East region
+   (New York or Atlanta). Add your SSH key. DigitalOcean's paid droplet backups are optional:
+   the app makes its own encrypted off-site backups (step 10).
+2. **DNS:** in the domain's DNS settings, add two **A records** pointing to the droplet's IPv4 address:
+
+   | Type | Name | Value | TTL |
+   |---|---|---|---|
+   | A | `request` | droplet IP | 300 |
+   | A | `app` | droplet IP | 300 |
+
+   - **Don't change** the existing records for the bare domain (`@`), `www`, or `MX`: those are the
+     company's current website and email. The pilot only adds the two subdomains.
+   - If the domain uses **Cloudflare**, set both records to **DNS only** (grey cloud), so Caddy can get
+     its HTTPS certificates directly.
+   - If there are **AAAA** (IPv6) records for `request` or `app`, remove them or point them at the
+     droplet's IPv6 too. If the domain has **CAA** records, they must allow `letsencrypt.org`.
+   - Before step 6, check from your computer that both answer with the droplet IP:
+     `dig +short request.miamirescue247.com` and `dig +short app.miamirescue247.com`.
+     Caddy keeps retrying certificates, so starting a bit early is harmless; it just won't be on
+     HTTPS until DNS has caught up.
+3. **Docker and firewall** (SSH into the droplet):
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp && ufw --force enable
+   ```
+4. **Code:**
+   ```bash
+   git clone git@github.com:<company-org>/<repo>.git /opt/miami-rescue && cd /opt/miami-rescue
+   cp .env.example .env
+   ```
+5. **Settings:** edit `.env`. Generate `POSTGRES_PASSWORD` and `SECRET_KEY` with `openssl rand -hex 32`,
+   and set `COMPANY_PHONE`.
+6. **Start:**
+   ```bash
+   docker compose up -d --build
+   docker compose logs -f web api      # Ctrl+C to stop watching
+   ```
+7. **Dispatcher logins** (one per person; you'll be asked for a password):
+   ```bash
+   docker compose exec api python -m app.cli create-dispatcher --name "Ernesto Oliva" --email info@miamirescue247.com
+   docker compose exec api python -m app.cli create-dispatcher --name "Coordinator Name" --email coordinator@miamirescue247.com
+   ```
+   Other commands: `set-password --email …`, `disable-dispatcher --email …`, `list-dispatchers`.
+8. **Team:** log in at `https://app.miamirescue247.com`, open **Technicians**, add each technician with
+   trades, photo and Florida licenses, then press **Send by WhatsApp** to give them their private link
+   (ask them to add it to their iPhone home screen).
+9. **Test run:** submit a request from your phone, assign it, tap through the technician view, and watch
+   the tracking page update.
+10. **Backups:** follow the one-time setup in [docs/backups.md](docs/backups.md): encryption keys,
+    off-site storage, email alerts. Then confirm:
+    ```bash
+    docker compose exec backup backup.sh now
+    docker compose exec backup restore.sh --verify
+    docker compose exec backup backup-health.sh      # must say ok
+    ```
+
+### Updating
+
+```bash
+cd /opt/miami-rescue && git pull && docker compose up -d --build
+```
+Database migrations run automatically when the API starts.
+
+## The database in production
+
+PostgreSQL runs in the `db` container with settings in [deploy/postgres.conf](deploy/postgres.conf),
+tuned for a 2 vCPU / 4 GB droplet sharing the machine with the API and Caddy. The file is commented;
+the choices worth knowing are:
+
+- **Commits are flushed to disk** (`synchronous_commit = on`). A job the dispatcher accepted survives
+  a power cut. Don't turn this off to make writes faster.
+- **Page checksums are on**, so disk corruption becomes a clear error instead of a wrong answer.
+  This can only be set when the data directory is first created — see the warning below.
+- **512 MB of shared buffers** and an SSD-aware planner (`random_page_cost = 1.1`), rather than the
+  defaults, which assume a much smaller machine with spinning disks.
+- **50 connections**, against the API's pool of at most 10 ([backend/app/db.py](backend/app/db.py)),
+  leaving room for psql and the backups.
+- **Queries slower than 500 ms are logged**, along with checkpoints and lock waits:
+  `docker compose logs db`.
+
+The API sets its own `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`,
+so one runaway request can't hold a connection or its locks all night. Those limits apply only to the
+API's connections — backups and migrations open their own and are never cut short.
+
+> **Before the first start:** page checksums are applied by `initdb`, which only runs when the data
+> directory is empty. Starting the stack once without them means turning them on later requires taking
+> the database offline. Check with
+> `docker compose exec db psql -U mr -d mr -c "show data_checksums"` — it should say `on`.
+
+### Backups
+
+Every 30 minutes the database, technician photos and `.env` are backed up, checked, kept on the
+droplet, and (once storage is set up) **encrypted and copied off-site**. A restore is tested
+automatically every day, and the `backup` container turns unhealthy whenever any of this stops
+working. Setup, alarms, rollback and full disaster recovery: **[docs/backups.md](docs/backups.md)**.
+
+The setup takes about 20 minutes and should be done before real jobs start. Until it is,
+`docker compose ps` shows the backup container as unhealthy on purpose: without off-site copies,
+losing the droplet would lose every backup with it.
+
+### Upgrading PostgreSQL
+
+The image is pinned to an exact version (`postgres:16.15-alpine`) so a rebuild never moves the database
+underneath you. Patch releases within 16.x are a safe swap: change the tag and
+`docker compose up -d db`. Moving to 17 needs a dump and reload — take a backup, verify it with
+`restore.sh --verify`, then restore it into the new version.
+
+### Not covered yet
+
+Continuous point-in-time recovery. Today the worst case is losing up to 30 minutes of data.
+WAL archiving would close that to seconds; it is worth adding when the platform carries real volume.
+
+## Daily operation notes
+
+- New requests play a sound on the dispatch board and show in the browser tab title. Keep the
+  board open in a tab at night, and click the page once after opening it so the browser allows sound.
+- A New request that has waited 10 minutes or more is flagged in orange.
+- Phone calls can be entered with **New phone job**.
+- If a technician's link is shared by mistake, open the technician and press **New link**. The old one
+  stops working immediately.
+- Technician photos are cropped square automatically.
+
+## Changing the service area
+
+Edit the ZIP list in `backend/app/data/service_area.json`, then redeploy. If you change it, also update
+the copy in `frontend/src/api/demo.js` so the clickable demo matches (production doesn't use that copy).
+
+## Changing the services list
+
+Edit `backend/app/data/services.json` (English and Spanish names, and the trade each belongs to), then
+redeploy. Removed services disappear from the form but old jobs keep them.
+
+## WhatsApp
+
+The pilot starts in manual mode (pre-filled WhatsApp buttons). To make it automatic through Twilio,
+with delivery reports and customer replies on the dispatch board, follow
+[docs/twilio-setup.md](docs/twilio-setup.md). The template texts are in
+[docs/whatsapp-templates.md](docs/whatsapp-templates.md).
+
+## Development
+
+### Everything in Docker (recommended)
+
+`docker-compose.dev.yml` runs the whole stack locally — PostgreSQL, the API and the app — with
+nothing installed on your machine but Docker. It is separate from `docker-compose.yml`
+(the droplet) and keeps its own containers and volumes, so the two never share data.
+
+```bash
+docker compose -f docker-compose.dev.yml up --build     # Ctrl+C to stop
+```
+
+| | |
+|---|---|
+| App | <http://localhost:5173> (also `/dispatch`) |
+| API docs | <http://localhost:8000/api/docs> |
+| Database | `localhost:5432`, user `mr`, password `mr`, databases `mr` and `mr_test` |
+
+Both halves reload as you edit: the app through Vite, the API through `uvicorn --reload`.
+The app calls `/api` on its own origin and Vite forwards that to the `api` container, so there
+is no CORS setup and cookies behave as they do in production. Migrations run on every start.
+
+```bash
+# A dispatcher login, so you can open the board (you'll be asked for a password)
+docker compose -f docker-compose.dev.yml exec api python -m app.cli create-dispatcher --name "Your Name" --email you@example.com
+
+docker compose -f docker-compose.dev.yml exec -e DATABASE_URL=postgresql+psycopg://mr:mr@db:5432/mr_test api pytest -q  # tests
+docker compose -f docker-compose.dev.yml logs -f api web                     # logs
+docker compose -f docker-compose.dev.yml down                                # stop
+docker compose -f docker-compose.dev.yml down -v                             # stop + erase the database
+```
+
+Rebuild the images after changing `requirements.txt` or `package.json`:
+`docker compose -f docker-compose.dev.yml up --build`.
+
+### On your machine, without Docker
+
+```bash
+# Backend (needs a local PostgreSQL; create a database 'mr' and a test database 'mr_test')
+cd backend
+pip install -r requirements-dev.txt
+export DATABASE_URL=postgresql+psycopg://mr:mr@localhost:5432/mr
+alembic upgrade head
+uvicorn app.main:app --reload            # http://localhost:8000/api/docs
+DATABASE_URL=postgresql+psycopg://mr:mr@localhost:5432/mr_test pytest -q
+
+# Frontend (proxies /api to localhost:8000)
+cd frontend
+npm install
+npm run dev                              # http://localhost:5173
+npm run build:demo                       # clickable demo as one HTML file, no backend
+```
+
+After changing `backend/app/models.py`, create a migration:
+`alembic revision --autogenerate -m "describe the change"` and commit it.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the backend tests and the frontend build on every push.

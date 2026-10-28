@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../api";
+import { Avatar, Button, ErrorNote, LangToggle, LinkButton, Modal, Spinner, StatusPill } from "../components/ui";
+import { Phone, Pin, TradeIcon } from "../components/icons";
+import { useLang } from "../lib/i18n";
+import { isIOS, prettyPhone, timeOf } from "../lib/format";
+
+const NEXT_STYLE = { en_route: "tide", arrived: "dark", done: "primary" };
+
+export default function TechPage({ token }) {
+  const { lang, setLang, t } = useLang();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(null);
+  const [confirmJob, setConfirmJob] = useState(null);
+  const [actionError, setActionError] = useState("");
+  const seen = useRef(new Set());
+  const [fresh, setFresh] = useState(new Set());
+
+  const load = useCallback(() => {
+    api.getTechJobs(token)
+      .then((d) => {
+        const ids = d.jobs.map((j) => j.id);
+        if (seen.current.size) setFresh(new Set(ids.filter((id) => !seen.current.has(id))));
+        ids.forEach((id) => seen.current.add(id));
+        if (!seen.current.size) seen.current.add(-1);
+        setData(d);
+        setError("");
+      })
+      .catch((e) => setError(e.status === 404 ? "link_inactive" : "err_generic"));
+  }, [token]);
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 20000);
+    const onVisible = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [load]);
+
+  useEffect(() => { document.title = `${t("your_jobs")} | Miami Rescue 24/7`; }, [lang]); // eslint-disable-line
+
+  async function advance(job) {
+    setBusy(job.id);
+    setActionError("");
+    try {
+      await api.setTechJobStatus(token, job.id, job.next_status);
+      setConfirmJob(null);
+      load();
+    } catch (e) {
+      setActionError(e.message);
+      load();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const ios = isIOS();
+  const open = data?.jobs.filter((j) => j.status !== "done") ?? [];
+  const closed = data?.jobs.filter((j) => j.status === "done") ?? [];
+  const label = (s) => t(`tech_status_${s}`);
+
+  return (
+    <div className="min-h-screen pb-10">
+      <header className="sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur" style={{ top: "env(safe-area-inset-top, 0px)" }}>
+        <div className="mx-auto flex max-w-lg items-center justify-between gap-3 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            {data && <Avatar src={data.technician.photo_url} name={data.technician.name} size={40} />}
+            <div className="min-w-0">
+              <p className="truncate font-cond text-xl font-bold leading-tight">{data?.technician.name ?? "Miami Rescue 24/7"}</p>
+              <p className="text-sm text-muted">{t("your_jobs")}</p>
+            </div>
+          </div>
+          <LangToggle lang={lang} setLang={setLang} />
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-lg space-y-4 px-4 pt-4">
+        {!data && !error && <div className="py-16 text-center text-muted"><Spinner /></div>}
+        {error && (
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <p className="text-lg">{t(error)}</p>
+            {error !== "link_inactive" && <Button className="mt-4" variant="outline" onClick={load}>{t("retry")}</Button>}
+          </div>
+        )}
+        <ErrorNote>{actionError}</ErrorNote>
+
+        {data && !open.length && (
+          <div className="rounded-2xl border border-dashed border-line px-5 py-10 text-center text-lg text-muted">{t("no_jobs")}</div>
+        )}
+
+        {open.map((job) => (
+          <article key={job.id} className={`overflow-hidden rounded-2xl border border-line bg-surface ${fresh.has(job.id) ? "just-arrived" : ""}`}>
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+              <span className="font-cond text-xl font-bold">{job.code}</span>
+              <StatusPill status={job.status} label={label(job.status)} />
+            </div>
+            <div className="space-y-4 p-4">
+              <div>
+                <p className="flex items-center gap-2 text-[15px] font-semibold text-tide">
+                  <TradeIcon trade={job.trade} size={18} /> {lang === "es" ? job.service.name_es : job.service.name_en}
+                </p>
+                <p className="mt-2 text-2xl font-semibold leading-snug">{job.address}</p>
+                <p className="mt-1 text-[17px] text-muted">{job.customer_name}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <LinkButton href={`tel:${job.customer_phone}`} size="lg" className="!px-2">
+                  <Phone size={20} /> {t("call_customer")}
+                </LinkButton>
+                <LinkButton href={ios ? job.apple_maps_url : job.google_maps_url} target="_blank" rel="noopener" size="lg" className="!px-2">
+                  <Pin size={20} /> {t("open_maps")}
+                </LinkButton>
+              </div>
+              {ios && (
+                <a href={job.google_maps_url} target="_blank" rel="noopener" className="-mt-1 block text-center text-sm text-muted underline">{t("google_maps")}</a>
+              )}
+
+              {job.dispatcher_notes && (
+                <div className="rounded-lg bg-flare/10 px-4 py-3">
+                  <p className="text-sm font-semibold text-flare">{t("dispatch_notes")}</p>
+                  <p className="mt-0.5 whitespace-pre-line text-[17px]">{job.dispatcher_notes}</p>
+                </div>
+              )}
+              {job.description && (
+                <div>
+                  <p className="text-sm font-semibold text-muted">{t("customer_says")}</p>
+                  <p className="mt-0.5 whitespace-pre-line text-[17px]">{job.description}</p>
+                </div>
+              )}
+
+              {job.next_status && (
+                <Button size="xl" variant={NEXT_STYLE[job.next_status]} className="w-full" disabled={busy === job.id}
+                  onClick={() => (job.next_status === "done" ? setConfirmJob(job) : advance(job))}>
+                  {busy === job.id ? <Spinner /> : t(`btn_${job.next_status}`)}
+                </Button>
+              )}
+            </div>
+          </article>
+        ))}
+
+        {!!closed.length && (
+          <section>
+            <h2 className="mb-2 mt-6 font-cond text-xl font-bold text-muted">{t("completed_today")}</h2>
+            <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
+              {closed.map((j) => (
+                <li key={j.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <span className="min-w-0"><span className="font-semibold">{j.code}</span> <span className="text-muted">{j.address}</span></span>
+                  <span className="shrink-0 text-sm text-muted">{timeOf(j.done_at, lang)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {data?.company_phone && (
+          <LinkButton href={`tel:${data.company_phone}`} variant="ghost" className="mt-4 w-full">
+            <Phone size={18} /> {t("call_dispatch")} {prettyPhone(data.company_phone)}
+          </LinkButton>
+        )}
+      </main>
+
+      <Modal open={!!confirmJob} onClose={() => setConfirmJob(null)} title={confirmJob ? t("confirm_done", { code: confirmJob.code }) : ""}>
+        <div className="space-y-3 p-5">
+          <p className="text-lg text-muted">{t("confirm_done_body")}</p>
+          <Button size="xl" className="w-full" disabled={busy === confirmJob?.id} onClick={() => advance(confirmJob)}>
+            {busy === confirmJob?.id ? <Spinner /> : t("yes_done")}
+          </Button>
+          <Button size="lg" variant="outline" className="w-full" onClick={() => setConfirmJob(null)}>{t("cancel")}</Button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

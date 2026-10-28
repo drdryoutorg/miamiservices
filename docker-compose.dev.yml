@@ -1,0 +1,70 @@
+# Local development: the whole stack in Docker, PostgreSQL included.
+#   docker compose -f docker-compose.dev.yml up --build
+#
+#   App  http://localhost:5173      (Vite dev server, proxies /api to the api container)
+#   API  http://localhost:8000/api/docs
+#   DB   localhost:5432             (user mr, password mr, databases mr and mr_test)
+#
+# Production stays in docker-compose.yml. This file uses its own containers and
+# its own volumes, so the two never share data.
+name: miami-rescue-dev
+
+services:
+  db:
+    image: postgres:16.15-alpine  # same version as production
+    environment:
+      POSTGRES_DB: mr
+      POSTGRES_USER: mr
+      POSTGRES_PASSWORD: mr  # local only; production generates one in .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - dev_pgdata:/var/lib/postgresql/data
+      - ./deploy/db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mr -d mr"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      target: dev
+    environment:
+      DATABASE_URL: postgresql+psycopg://mr:mr@db:5432/mr
+      SECRET_KEY: dev-only-secret-change-in-production
+      UPLOAD_DIR: /data/uploads
+      COOKIE_SECURE: "false"  # the dev server is plain http
+      # Links the app builds for customers and technicians point back at Vite.
+      PUBLIC_BASE_URL: http://localhost:5173
+      STAFF_BASE_URL: http://localhost:5173
+      # Bind mounts don't deliver file events on Windows or macOS, so --reload polls.
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app          # edit on your machine, uvicorn reloads
+      - dev_uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      target: dev
+    environment:
+      VITE_API_PROXY: http://api:8000
+      VITE_POLL: "true"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/web
+      - /web/node_modules       # keep the image's Linux node_modules, not the host's
+    depends_on:
+      - api
+
+volumes:
+  dev_pgdata:
+  dev_uploads:

@@ -1,0 +1,72 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mr
+          POSTGRES_PASSWORD: mr
+          POSTGRES_DB: mr_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mr" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+        env:
+          DATABASE_URL: postgresql+psycopg://mr:mr@localhost:5432/mr_test
+
+  backups:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mr
+          POSTGRES_PASSWORD: mr
+          POSTGRES_DB: mr
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mr" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: mr
+      PGPASSWORD: mr
+      PGDATABASE: mr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y age busybox postgresql-client-16 || sudo apt-get install -y age busybox postgresql-client
+      - run: pip install s3cmd "moto[server]" -r backend/requirements.txt
+      - name: Create the app's schema
+        working-directory: backend
+        run: alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+psycopg://mr:mr@localhost:5432/mr
+      - run: sh deploy/backup/test-backups.sh
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run build

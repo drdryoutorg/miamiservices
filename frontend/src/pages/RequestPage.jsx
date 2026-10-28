@@ -1,0 +1,217 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { Button, ErrorNote, Field, LangToggle, LinkButton, Spinner, Wordmark } from "../components/ui";
+import { Check, Phone, TradeIcon } from "../components/icons";
+import { useLang } from "../lib/i18n";
+import { href, navigate } from "../lib/router";
+import { prettyPhone } from "../lib/format";
+
+const EMPTY = { service_code: "", name: "", phone: "", street: "", unit: "", zip_code: "", description: "", website: "" };
+
+function validate(f, t) {
+  const e = {};
+  if (!f.service_code) e.service_code = t("err_service");
+  if (!f.name.trim()) e.name = t("err_name");
+  const digits = f.phone.replace(/\D/g, "");
+  if (digits.length < 10 || digits.length > 15) e.phone = t("err_phone");
+  if (f.street.trim().length < 3 || !/\d/.test(f.street)) e.street = t("err_street");
+  if (!/^\d{5}(-\d{4})?$/.test(f.zip_code.trim())) e.zip_code = t("err_zip");
+  if (f.description.trim().length < 3) e.description = t("err_description");
+  return e;
+}
+
+export default function RequestPage() {
+  const { lang, setLang, t } = useLang();
+  const [services, setServices] = useState([]);
+  const [config, setConfig] = useState(null);
+  const [form, setForm] = useState(EMPTY);
+  const [errors, setErrors] = useState({});
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [done, setDone] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [addrIssue, setAddrIssue] = useState(null); // { kind: "out_of_area" | "not_found", zip }
+  const [acceptedKey, setAcceptedKey] = useState(""); // customer confirmed an address we couldn't find
+
+  useEffect(() => {
+    api.getServices().then(setServices).catch(() => setFailure(t("err_generic")));
+    api.getConfig().then(setConfig).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => { document.title = `Miami Rescue 24/7 | ${t("req_title")}`; }, [lang]); // eslint-disable-line
+
+  const set = (k) => (e) => {
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
+    if (k === "street" || k === "zip_code") setAddrIssue(null);
+  };
+
+  async function submit(e) {
+    e.preventDefault();
+    const errs = validate(form, t);
+    setErrors(errs);
+    setFailure("");
+    if (Object.keys(errs).length) {
+      const first = document.querySelector("[aria-invalid='true'], [data-invalid='true']");
+      first?.focus?.();
+      return;
+    }
+    const zip = form.zip_code.trim().slice(0, 5);
+    const key = `${form.street.trim().toLowerCase()}|${zip}`;
+    if (key !== acceptedKey) {
+      setChecking(true);
+      let result = null;
+      try { result = await api.checkAddress(form.street.trim(), zip); } catch { result = null; } // never block on a failed check
+      setChecking(false);
+      if (result && !result.in_area && result.zip_valid) {
+        setAddrIssue({ kind: "out_of_area", zip });
+        return;
+      }
+      if (result && result.verified === false) {
+        setAddrIssue({ kind: "not_found", zip, key });
+        setTimeout(() => document.getElementById("address-issue")?.focus(), 0);
+        return;
+      }
+    }
+    setSending(true);
+    try {
+      const out = await api.createRequest({ ...form, language: lang });
+      setDone(out);
+      window.scrollTo(0, 0);
+    } catch (err) {
+      if (err.message === "out_of_area") setAddrIssue({ kind: "out_of_area", zip });
+      else setFailure(err.status === 429 || err.status === 422 ? err.message : t("err_generic"));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const phone = config?.company_phone;
+
+  return (
+    <div className="min-h-screen lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      {/* Brand panel */}
+      <section className="bg-night px-5 pb-8 pt-5 text-white sm:px-8 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:px-12 lg:py-10">
+        <div className="flex items-center justify-between gap-3">
+          <Wordmark light />
+          <div className="lg:hidden"><LangToggle lang={lang} setLang={setLang} dark /></div>
+        </div>
+        <div className="mt-8 max-w-md lg:mt-auto">
+          <p className="flex items-center gap-2.5 text-[15px] font-medium text-white/85">
+            <span className="live-dot h-2.5 w-2.5 rounded-full bg-flare" aria-hidden="true" />
+            {t("open_now")}
+          </p>
+          <h1 className="mt-3 font-cond text-[44px] font-bold leading-[0.95] tracking-tight sm:text-6xl">{t("req_title")}</h1>
+          <p className="mt-4 text-lg leading-relaxed text-white/80">{t("req_lead")}</p>
+        </div>
+        {phone && (
+          <div className="mt-8 max-w-md border-t border-white/15 pt-5 lg:mb-2 lg:mt-12">
+            <p className="text-[15px] text-white/75">{t("emergency")}</p>
+            <a href={`tel:${phone}`} className="mt-2 inline-flex items-center gap-2 font-cond text-3xl font-bold hover:text-flare">
+              <Phone size={24} /> {prettyPhone(phone)}
+            </a>
+          </div>
+        )}
+      </section>
+
+      {/* Form or confirmation */}
+      <main className="px-5 py-8 sm:px-8 lg:px-14 lg:py-10">
+        <div className="mx-auto max-w-xl">
+          <div className="mb-6 hidden justify-end lg:flex"><LangToggle lang={lang} setLang={setLang} /></div>
+
+          {done ? (
+            <div className="rounded-2xl border border-line bg-surface p-6 sm:p-8" aria-live="polite">
+              <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-st-done/15 text-st-done"><Check size={30} /></span>
+              <h2 className="mt-4 font-cond text-4xl font-bold">{t("received")}</h2>
+              <p className="mt-3 font-cond text-5xl font-bold tracking-tight text-flare">{done.code}</p>
+              <p className="mt-3 text-lg leading-relaxed text-muted">{t("received_body", { code: done.code })}</p>
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                <Button size="lg" variant="dark" onClick={() => navigate(href("track", done.tracking_token))}>{t("follow")}</Button>
+                <Button size="lg" variant="outline" onClick={() => { setDone(null); setForm(EMPTY); }}>{t("new_request")}</Button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={submit} noValidate className="space-y-8">
+              <fieldset>
+                <legend className="font-cond text-3xl font-bold">{t("what_service")}</legend>
+                {!services.length && !failure && <div className="mt-4 text-muted"><Spinner /></div>}
+                <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="radiogroup" aria-describedby="service-error">
+                  {services.map((s) => {
+                    const selected = form.service_code === s.code;
+                    return (
+                      <label key={s.code}
+                        className={`flex min-h-[64px] cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 transition-colors ${
+                          selected ? "border-flare bg-flare/5" : "border-line bg-surface hover:border-ink/30"}`}>
+                        <input type="radio" name="service" value={s.code} checked={selected} onChange={set("service_code")}
+                          className="sr-only" data-invalid={errors.service_code ? "true" : undefined} />
+                        <span className={`shrink-0 ${selected ? "text-flare" : "text-ink/70"}`}><TradeIcon trade={s.trade} size={26} /></span>
+                        <span className="text-[17px] font-semibold leading-snug">{lang === "es" ? s.name_es : s.name_en}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {errors.service_code && <p id="service-error" className="mt-2 text-sm font-medium text-danger">{errors.service_code}</p>}
+              </fieldset>
+
+              <fieldset className="space-y-5">
+                <legend className="mb-4 font-cond text-3xl font-bold">{t("your_details")}</legend>
+                <Field label={t("name")} error={errors.name}>
+                  {(p) => <input {...p} className="field" autoComplete="name" value={form.name} onChange={set("name")} maxLength={120} />}
+                </Field>
+                <Field label={t("phone")} hint={t("phone_hint")} error={errors.phone}>
+                  {(p) => <input {...p} className="field" type="tel" inputMode="tel" autoComplete="tel" placeholder="305 555 0100" value={form.phone} onChange={set("phone")} maxLength={30} />}
+                </Field>
+                <Field label={t("street")} error={errors.street}>
+                  {(p) => <input {...p} className="field" autoComplete="address-line1" placeholder={t("street_ph")} value={form.street} onChange={set("street")} maxLength={200} />}
+                </Field>
+                <div className="grid grid-cols-[1fr_9rem] gap-3">
+                  <Field label={t("unit")}>
+                    {(p) => <input {...p} className="field" autoComplete="address-line2" placeholder={t("unit_ph")} value={form.unit} onChange={set("unit")} maxLength={60} />}
+                  </Field>
+                  <Field label={t("zip")} error={errors.zip_code}>
+                    {(p) => <input {...p} className="field" autoComplete="postal-code" inputMode="numeric" placeholder="33130" value={form.zip_code} onChange={set("zip_code")} maxLength={10} />}
+                  </Field>
+                </div>
+                {addrIssue && (
+                  <div id="address-issue" tabIndex={-1} role="alert"
+                    className={`rounded-xl border-2 p-4 outline-none ${addrIssue.kind === "out_of_area" ? "border-danger/40 bg-danger/5" : "border-st-arrived/50 bg-st-arrived/10"}`}>
+                    <p className="text-lg font-bold">{t(`${addrIssue.kind}_title`, { zip: addrIssue.zip })}</p>
+                    <p className="mt-1 text-[15px] leading-relaxed">{t(`${addrIssue.kind}_body`)}</p>
+                    {addrIssue.kind === "out_of_area" && phone && (
+                      <LinkButton href={`tel:${phone}`} variant="primary" className="mt-3"><Phone size={18} /> {t("call_us")} {prettyPhone(phone)}</LinkButton>
+                    )}
+                    {addrIssue.kind === "not_found" && (
+                      <Button type="button" variant="dark" className="mt-3"
+                        onClick={() => { setAcceptedKey(addrIssue.key); setAddrIssue(null); setTimeout(() => document.getElementById("request-submit")?.click(), 0); }}>
+                        {t("send_anyway")}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <Field label={t("description")} error={errors.description}>
+                  {(p) => <textarea {...p} className="field min-h-[120px]" placeholder={t("description_ph")} value={form.description} onChange={set("description")} maxLength={2000} />}
+                </Field>
+                {/* Honeypot: hidden from people, bots fill it in */}
+                <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                  <label>Website<input tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} /></label>
+                </div>
+              </fieldset>
+
+              <ErrorNote>{failure}</ErrorNote>
+
+              <Button id="request-submit" type="submit" size="xl" className="w-full" disabled={sending || checking}>
+                {checking ? <><Spinner /> {t("checking")}</> : sending ? <><Spinner /> {t("sending")}</> : t("submit")}
+              </Button>
+              {phone && (
+                <p className="text-center text-[15px] text-muted lg:hidden">
+                  {t("emergency")} <LinkButton variant="ghost" size="sm" href={`tel:${phone}`} className="!px-1 underline">{prettyPhone(phone)}</LinkButton>
+                </p>
+              )}
+            </form>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
