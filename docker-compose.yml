@@ -54,6 +54,7 @@ services:
       DATABASE_URL: postgresql+psycopg://mr:${POSTGRES_PASSWORD}@db:5432/mr
       UPLOAD_DIR: /data/uploads
       COOKIE_SECURE: "true"
+      API_DOCS: "false"      # no public endpoint listing
     volumes:
       - uploads:/data/uploads
     mem_limit: 768m

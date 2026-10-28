@@ -8,10 +8,10 @@ STATE="$BACKUP_DIR/.state"
 PENDING="$BACKUP_DIR/.pending"              # encrypted copies waiting to go off-site
 
 # Every table a complete dump must carry. Add to this list when the schema gains a table.
-EXPECTED_TABLES="alembic_version users services technicians licenses jobs job_events"
-# Rows in these tables are never deleted by the app, so a restore with fewer than last time
+EXPECTED_TABLES="alembic_version users services technicians licenses jobs job_events audit_log"
+# Rows in these tables are never deleted by the app (jobs, their history, the license audit trail), so a restore with fewer than last time
 # means data went missing somewhere.
-GROWING_TABLES="jobs job_events"
+GROWING_TABLES="jobs job_events audit_log"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') backup: $*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -86,7 +86,7 @@ verify_bundle() {
         createdb "$scratch"
         pg_restore --dbname="$scratch" --no-owner --no-privileges --exit-on-error "$work/db.dump"
         echo "Backup $(basename "$file") (taken $(expect created_at)):"
-        for t in users services technicians licenses jobs job_events; do
+        for t in users services technicians licenses jobs job_events audit_log; do
             n=$(psql -d "$scratch" -tAc "select count(*) from $t")
             printf '  %-14s %s rows\n' "$t" "$n"
             echo "$t=$n" >> "$work/counts"

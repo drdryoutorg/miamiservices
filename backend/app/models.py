@@ -28,6 +28,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(200))
+    # "owner" can verify licenses; "dispatcher" can do everything else.
+    role: Mapped[str] = mapped_column(String(20), default="dispatcher", server_default="dispatcher")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -69,10 +71,27 @@ class License(Base):
     technician_id: Mapped[int] = mapped_column(ForeignKey("technicians.id", ondelete="CASCADE"), index=True)
     trade: Mapped[str] = mapped_column(String(20))
     license_type: Mapped[str] = mapped_column(String(80))
-    number: Mapped[str] = mapped_column(String(60))
+    number: Mapped[str] = mapped_column(String(60), unique=True)  # one license, one technician
     expires_on: Mapped[date] = mapped_column(Date)
+    # Set when the owner checked it on DBPR. Any change to the license clears it.
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     technician: Mapped[Technician] = relationship(back_populates="licenses")
+
+
+class AuditLog(Base):
+    """Permanent record of changes to technicians and their licenses: who, what, when."""
+
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    actor: Mapped[str] = mapped_column(String(120))
+    action: Mapped[str] = mapped_column(String(40))
+    technician_id: Mapped[int | None] = mapped_column(
+        ForeignKey("technicians.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    detail: Mapped[str] = mapped_column(Text, default="")
 
 
 class Job(Base):

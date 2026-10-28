@@ -25,6 +25,9 @@ def license_out(lic: License) -> dict:
         "license_type": lic.license_type,
         "number": lic.number,
         "expires_on": lic.expires_on.isoformat(),
+        "verified": lic.verified_at is not None,
+        "verified_by": lic.verified_by,
+        "verified_at": iso(lic.verified_at),
         "expired": days_left < 0,
         "expires_soon": 0 <= days_left <= 30,
     }

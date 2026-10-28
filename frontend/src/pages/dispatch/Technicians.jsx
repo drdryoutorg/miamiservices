@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { Avatar, Button, ErrorNote, Field, Modal, Spinner } from "../../components/ui";
 import { Camera, Chat, Copy, Lock, Plus, Refresh, TradeIcon } from "../../components/icons";
-import { LICENSED_TRADES, TRADES, copyText, prettyPhone, todayMiami, tradeLabel } from "../../lib/format";
+import { LICENSED_TRADES, TRADES, copyText, dateTimeOf, prettyPhone, todayMiami, tradeLabel } from "../../lib/format";
 import { href, navigate } from "../../lib/router";
 
 function TradePicker({ value, onChange }) {
@@ -22,30 +22,60 @@ function TradePicker({ value, onChange }) {
   );
 }
 
+const MAX_DAYS_AHEAD = 800; // Florida contractor licenses renew every 2 years (matches the backend)
+
+function maxExpiry() {
+  const d = new Date(`${todayMiami()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + MAX_DAYS_AHEAD);
+  return d.toISOString().slice(0, 10);
+}
+
 function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy }) {
-  const [f, setF] = useState(initial ?? { trade: "electrical", license_type: "", number: "", expires_on: "" });
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const listId = `types-${initial?.id ?? "new"}`;
+  const firstCode = (trade) => Object.keys(licenseTypes[trade] ?? {})[0] ?? "";
+  const [f, setF] = useState(initial
+    ? { trade: initial.trade, license_type: initial.license_type, number: initial.number, expires_on: initial.expires_on }
+    : { trade: "electrical", license_type: firstCode("electrical"), number: "", expires_on: "" });
+  const [error, setError] = useState("");
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setError(""); };
+  const code = f.license_type;
+
+  function submit(e) {
+    e.preventDefault();
+    const number = f.number.toUpperCase().replace(/[\s-]/g, "");
+    if (!new RegExp(`^${code}\\d{5,8}$`).test(number)) {
+      setError(`A ${code} license number is ${code} followed by its digits, e.g. ${code}1234567. Copy it exactly from DBPR.`);
+      return;
+    }
+    if (!f.expires_on || f.expires_on > maxExpiry()) {
+      setError("Use the exact expiry date shown on DBPR (Florida licenses renew every 2 years).");
+      return;
+    }
+    onSave({ ...f, number });
+  }
+
   return (
-    <form className="grid gap-3 rounded-xl border border-line bg-paper p-3 sm:grid-cols-2"
-      onSubmit={(e) => { e.preventDefault(); onSave(f); }}>
+    <form noValidate className="grid gap-3 rounded-xl border border-line bg-paper p-3 sm:grid-cols-2" onSubmit={submit}>
       <Field label="Trade">
         {(p) => (
-          <select {...p} className="field" value={f.trade} onChange={set("trade")}>
+          <select {...p} className="field" value={f.trade}
+            onChange={(e) => { setF({ ...f, trade: e.target.value, license_type: firstCode(e.target.value) }); setError(""); }}>
             {LICENSED_TRADES.map((t) => <option key={t} value={t}>{tradeLabel(t)}</option>)}
           </select>
         )}
       </Field>
-      <Field label="License type">
+      <Field label="License class">
         {(p) => (
-          <>
-            <input {...p} className="field" list={listId} value={f.license_type} onChange={set("license_type")} placeholder="e.g. EC (Certified Electrical Contractor)" required />
-            <datalist id={listId}>{(licenseTypes[f.trade] ?? []).map((t) => <option key={t} value={t} />)}</datalist>
-          </>
+          <select {...p} className="field" value={f.license_type} onChange={set("license_type")}>
+            {Object.entries(licenseTypes[f.trade] ?? {}).map(([c, name]) => <option key={c} value={c}>{c}: {name}</option>)}
+          </select>
         )}
       </Field>
-      <Field label="License number">{(p) => <input {...p} className="field uppercase" value={f.number} onChange={set("number")} placeholder="EC13001234" required minLength={3} />}</Field>
-      <Field label="Expires on">{(p) => <input {...p} className="field" type="date" value={f.expires_on} onChange={set("expires_on")} required />}</Field>
+      <Field label="License number">{(p) => <input {...p} className="field uppercase" value={f.number} onChange={set("number")} placeholder={`${code}1234567`} required />}</Field>
+      <Field label="Expires on">{(p) => <input {...p} className="field" type="date" max={maxExpiry()} value={f.expires_on} onChange={set("expires_on")} required />}</Field>
+      <p className="text-sm text-muted sm:col-span-2">
+        Copy the number and expiry exactly as shown on DBPR. A new or changed license can't be used for jobs until the owner verifies it.
+      </p>
+      {error && <div className="sm:col-span-2"><ErrorNote>{error}</ErrorNote></div>}
       <div className="flex justify-end gap-2 sm:col-span-2">
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
         <Button type="submit" size="sm" variant="dark" disabled={busy}>{busy ? <Spinner /> : "Save license"}</Button>
@@ -54,14 +84,42 @@ function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy }) {
   );
 }
 
-function TechEditor({ tech, licenseTypes, onClose, onSaved }) {
+function VerifyPanel({ lic, tech, dbprUrl, busy, onCancel, onConfirm }) {
+  const [checked, setChecked] = useState(false);
+  return (
+    <div className="mt-3 w-full space-y-2 rounded-lg border border-line bg-paper p-3 text-[15px]">
+      <p>1. Open <a href={dbprUrl} target="_blank" rel="noopener" className="font-semibold text-tide underline">myfloridalicense.com</a>, choose Verify a License, and search <b>{lic.number}</b>.</p>
+      <p>2. Check it shows <b>Current, Active</b>, belongs to <b>{tech.name}</b>, and expires on <b>{lic.expires_on}</b>.</p>
+      <label className="flex items-start gap-2 font-semibold">
+        <input type="checkbox" className="mt-1 h-5 w-5" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+        I checked it on DBPR and everything matches.
+      </label>
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" variant="dark" disabled={!checked || busy} onClick={onConfirm}>{busy ? <Spinner /> : "Mark verified"}</Button>
+      </div>
+    </div>
+  );
+}
+
+const ACTION_LABEL = {
+  tech_added: "Added", tech_changed: "Changed", photo: "Photo", link: "Link",
+  license_added: "License added", license_changed: "License changed", license_verified: "License verified", license_removed: "License removed",
+};
+
+function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }) {
   const [t, setT] = useState(tech);
   const [form, setForm] = useState({ name: tech.name, phone: tech.phone, trades: tech.trades });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [licEdit, setLicEdit] = useState(null); // license id, "new", or null
   const [copied, setCopied] = useState(false);
+  const [verifying, setVerifying] = useState(null);
+  const [history, setHistory] = useState([]);
   const fileRef = useRef(null);
+
+  const loadHistory = useCallback(() => { api.techHistory(tech.id).then(setHistory).catch(() => {}); }, [tech.id]);
+  useEffect(loadHistory, [loadHistory]);
 
   async function act(key, fn) {
     setBusy(key);
@@ -70,6 +128,7 @@ function TechEditor({ tech, licenseTypes, onClose, onSaved }) {
       const out = await fn();
       setT(out);
       onSaved();
+      loadHistory();
       return true;
     } catch (e) {
       setError(e.message);
@@ -117,7 +176,10 @@ function TechEditor({ tech, licenseTypes, onClose, onSaved }) {
             <h3 className="font-cond text-xl font-bold">Florida licenses</h3>
             {licEdit !== "new" && <Button size="sm" variant="outline" onClick={() => setLicEdit("new")}><Plus size={16} /> Add license</Button>}
           </div>
-          <p className="mb-3 text-sm text-muted">Electrical, plumbing and HVAC jobs can only go to a technician with a matching license that hasn't expired.</p>
+          <p className="mb-3 text-sm text-muted">
+            Electrical, plumbing and HVAC jobs only go to a technician with a matching license that is verified on DBPR
+            and not expired. {canVerify ? "As the owner, you verify licenses." : "Only the owner account can verify a license."}
+          </p>
           {licEdit === "new" && (
             <div className="mb-3">
               <LicenseForm licenseTypes={licenseTypes} busy={busy === "lic"} onCancel={() => setLicEdit(null)}
@@ -131,17 +193,31 @@ function TechEditor({ tech, licenseTypes, onClose, onSaved }) {
                   onSave={async (f) => { if (await act("lic", () => api.updateLicense(t.id, l.id, f))) setLicEdit(null); }} />
               </li>
             ) : (
-              <li key={l.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${l.expired ? "border-danger/30 bg-danger/5" : "border-line bg-surface"}`}>
+              <li key={l.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${l.expired || !l.verified ? "border-danger/30 bg-danger/5" : "border-line bg-surface"}`}>
                 <TradeIcon trade={l.trade} size={20} className="text-tide" />
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{tradeLabel(l.trade)} <span className="font-normal text-muted">{l.license_type}</span></p>
+                  <p className="font-semibold">{tradeLabel(l.trade)} <span className="font-normal text-muted">{l.license_type}: {licenseTypes[l.trade]?.[l.license_type]}</span></p>
                   <p className={`text-sm ${l.expired ? "font-semibold text-danger" : l.expires_soon ? "font-semibold text-st-arrived" : "text-muted"}`}>
                     {l.number}, {l.expired ? "expired" : "expires"} {l.expires_on}{l.expires_soon && !l.expired ? " (renew soon)" : ""}
                   </p>
+                  {l.verified ? (
+                    <p className="text-sm font-medium text-st-done">Verified on DBPR by {l.verified_by}, {dateTimeOf(l.verified_at)}</p>
+                  ) : !l.expired && (
+                    <p className="flex items-center gap-1 text-sm font-semibold text-danger">
+                      <Lock size={14} /> Not verified, so it can't be used for jobs yet{canVerify ? "." : ". Ask the owner to verify it."}
+                    </p>
+                  )}
                 </div>
+                {canVerify && !l.verified && !l.expired && verifying !== l.id && (
+                  <Button size="sm" variant="dark" onClick={() => setVerifying(l.id)}>Verify</Button>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => setLicEdit(l.id)}>Edit</Button>
                 <Button size="sm" variant="ghost" className="text-danger" disabled={busy === `del-${l.id}`}
                   onClick={() => act(`del-${l.id}`, () => api.deleteLicense(t.id, l.id))}>Remove</Button>
+                {verifying === l.id && (
+                  <VerifyPanel lic={l} tech={t} dbprUrl={dbprUrl} busy={busy === `ver-${l.id}`} onCancel={() => setVerifying(null)}
+                    onConfirm={async () => { if (await act(`ver-${l.id}`, () => api.verifyLicense(t.id, l.id))) setVerifying(null); }} />
+                )}
               </li>
             ))}
             {!t.licenses.length && licEdit !== "new" && <li className="rounded-xl border border-dashed border-line p-3 text-sm text-muted">No licenses on record.</li>}
@@ -164,6 +240,20 @@ function TechEditor({ tech, licenseTypes, onClose, onSaved }) {
               <Refresh size={16} /> New link (old one stops working)
             </Button>
           </div>
+        </div>
+
+        <div>
+          <h3 className="mb-2 font-cond text-xl font-bold">History</h3>
+          {history.length ? (
+            <ol className="max-h-56 space-y-2 overflow-y-auto">
+              {history.map((h, i) => (
+                <li key={i} className="text-[15px]">
+                  <p><span className="font-semibold">{ACTION_LABEL[h.action] ?? h.action}:</span> {h.detail}</p>
+                  <p className="text-sm text-muted">{h.actor}, {dateTimeOf(h.at)}</p>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="text-sm text-muted">No changes recorded yet.</p>}
         </div>
 
         <div className="flex items-center justify-between border-t border-line pt-4">
@@ -204,7 +294,7 @@ function NewTech({ onClose, onCreated }) {
   );
 }
 
-export default function Technicians({ onAuthError }) {
+export default function Technicians({ onAuthError, user }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(null);
@@ -229,7 +319,9 @@ export default function Technicians({ onAuthError }) {
       <ul className="grid gap-3 md:grid-cols-2">
         {data?.technicians.map((t) => {
           const problems = t.licenses.filter((l) => l.expired || l.expires_soon);
-          const missing = t.trades.filter((tr) => LICENSED_TRADES.includes(tr) && !t.licenses.some((l) => l.trade === tr && l.expires_on >= today));
+          const usable = (tr) => t.licenses.some((l) => l.trade === tr && l.expires_on >= today && l.verified);
+          const missing = t.trades.filter((tr) => LICENSED_TRADES.includes(tr) && !usable(tr));
+          const unverified = (tr) => t.licenses.some((l) => l.trade === tr && l.expires_on >= today && !l.verified);
           return (
             <li key={t.id}>
               <button onClick={() => setEditing(t)} className={`flex w-full items-start gap-3 rounded-2xl border border-line bg-surface p-4 text-left hover:border-ink/40 ${t.active ? "" : "opacity-60"}`}>
@@ -250,7 +342,7 @@ export default function Technicians({ onAuthError }) {
                   </p>
                   {missing.map((tr) => (
                     <p key={tr} className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-danger">
-                      <Lock size={14} /> No valid {tradeLabel(tr)} license, so {t.name.split(" ")[0]} can't take these jobs
+                      <Lock size={14} /> {unverified(tr) ? `${tradeLabel(tr)} license not verified yet` : `No valid ${tradeLabel(tr)} license`}, so {t.name.split(" ")[0]} can't take these jobs
                     </p>
                   ))}
                   {problems.filter((l) => !l.expired).map((l) => (
@@ -267,7 +359,8 @@ export default function Technicians({ onAuthError }) {
       )}
 
       {editing && (
-        <TechEditor tech={editing} licenseTypes={data?.license_types ?? {}} onClose={() => setEditing(null)} onSaved={load} />
+        <TechEditor tech={editing} licenseTypes={data?.license_types ?? {}} canVerify={!!data?.can_verify}
+          dbprUrl={data?.dbpr_url ?? "https://www.myfloridalicense.com/"} onClose={() => setEditing(null)} onSaved={load} />
       )}
       {adding && (
         <NewTech onClose={() => setAdding(false)} onCreated={(t) => { setAdding(false); load(); setEditing(t); }} />

@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:5173"
     staff_base_url: str = "http://localhost:5173"
     cookie_secure: bool = False
+    # The /api/docs page lists every endpoint. Handy while developing; off in production.
+    api_docs: bool = True
 
     # Connection pool and the query safety net (see backend/app/db.py).
     # Keep pool_size + db_max_overflow well under the server's max_connections.
@@ -20,6 +22,10 @@ class Settings(BaseSettings):
     db_statement_timeout_ms: int = 15000
     db_lock_timeout_ms: int = 5000
     db_idle_transaction_timeout_ms: int = 30000
+
+    # Florida contractor licenses renew every two years, so an expiry further out than this
+    # can't be real (catches typos and a date pushed forward to dodge the expiry check).
+    license_max_days_ahead: int = 800
 
     upload_dir: str = "./uploads"
     timezone: str = "America/New_York"

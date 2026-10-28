@@ -28,13 +28,24 @@ def make_tech(staff, name="Carlos", trades=("electrical",), phone="305 555 0199"
     return r.json()
 
 
-def add_license(staff, tech_id, trade="electrical", expires=TODAY + timedelta(days=365), number="EC13001234"):
+TYPE_FOR = {"electrical": "EC", "plumbing": "CFC", "hvac": "CAC"}
+
+
+def add_license(staff, tech_id, trade="electrical", expires=TODAY + timedelta(days=365), number="EC13001234",
+                verify=True, license_type=None):
+    """Add a license and, by default, verify it as the owner (as Ernesto would after checking DBPR)."""
     r = staff.post(f"/api/technicians/{tech_id}/licenses", json={
-        "trade": trade, "license_type": "EC (Certified Electrical Contractor)",
+        "trade": trade, "license_type": license_type or TYPE_FOR[trade],
         "number": number, "expires_on": expires.isoformat(),
     })
     assert r.status_code == 201, r.text
-    return r.json()
+    out = r.json()
+    if verify:
+        lic = next(item for item in out["licenses"] if item["number"] == number.upper())
+        v = staff.post(f"/api/technicians/{tech_id}/licenses/{lic['id']}/verify", json={"confirmed": True})
+        assert v.status_code == 200, v.text
+        out = v.json()
+    return out
 
 
 # ---- 1. Customer request form ----
@@ -99,7 +110,7 @@ def test_license_hard_block_expired_and_wrong_trade(staff):
     job = make_request(staff)
     jid = job_id_by_code(staff, job["code"])
     expired = make_tech(staff, "Pedro")
-    add_license(staff, expired["id"], expires=TODAY - timedelta(days=1))
+    add_license(staff, expired["id"], expires=TODAY - timedelta(days=1), verify=False)
     r = staff.post(f"/api/jobs/{jid}/assign", json={"technician_id": expired["id"]})
     assert r.status_code == 409 and "expired" in r.json()["detail"]
     plumber = make_tech(staff, "Luis", trades=("plumbing",))

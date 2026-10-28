@@ -82,7 +82,7 @@ export default function Dispatch() {
           </div>
         </div>
       </header>
-      {tab === "board" ? <Board onAuthError={onAuthError} /> : <Technicians onAuthError={onAuthError} />}
+      {tab === "board" ? <Board onAuthError={onAuthError} /> : <Technicians onAuthError={onAuthError} user={user} />}
     </div>
   );
 }

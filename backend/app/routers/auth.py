@@ -22,7 +22,7 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
         COOKIE, make_session(user), httponly=True, secure=settings.cookie_secure,
         samesite="lax", max_age=settings.session_hours * 3600, path="/",
     )
-    return {"id": user.id, "name": user.name, "email": user.email}
+    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}
 
 
 @router.post("/logout")
@@ -33,4 +33,4 @@ def logout(response: Response):
 
 @router.get("/me")
 def me(user: User = Depends(current_user)):
-    return {"id": user.id, "name": user.name, "email": user.email}
+    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}

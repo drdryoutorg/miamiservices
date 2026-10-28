@@ -13,17 +13,17 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..jobs import STATUS_LABELS, apply_status, log
-from ..licensing import assert_active_jobs_still_covered, check
-from ..models import ACTIVE_ASSIGNED, Job, License, Service, Technician, User, new_token, utcnow
+from ..licensing import assert_active_jobs_still_covered, check, normalize_license
+from ..models import ACTIVE_ASSIGNED, AuditLog, Job, License, Service, Technician, User, new_token, utcnow
 from ..notify import send_assignment_messages
 from ..routers.public import create_job, set_address
 from ..schemas import (
     AssignIn, JobUpdateIn, LicenseIn, NoteIn, StaffJobIn, StatusIn,
-    TechnicianIn, TechnicianUpdateIn, WhatsappLogIn,
+    TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
 )
-from ..security import current_user
+from ..security import current_owner, current_user
 from ..serializers import job_detail, job_out, tech_out
-from ..trades import LICENSE_TYPE_SUGGESTIONS, trade_label
+from ..trades import DBPR_LOOKUP_URL, LICENSE_TYPES, trade_label
 from ..utils import normalize_phone
 
 router = APIRouter(prefix="/api", tags=["dispatch"])
@@ -242,8 +242,29 @@ def list_technicians(user: User = Depends(current_user), db: Session = Depends(g
     techs = db.scalars(select(Technician).order_by(Technician.active.desc(), Technician.name)).all()
     return {
         "technicians": [tech_out(t, counts.get(t.id, 0)) for t in techs],
-        "license_types": LICENSE_TYPE_SUGGESTIONS,
+        "license_types": LICENSE_TYPES,
+        "dbpr_url": DBPR_LOOKUP_URL,
+        "can_verify": user.role == "owner",
     }
+
+
+def audit(db: Session, user: User, action: str, tech: Technician | None, detail: str) -> None:
+    db.add(AuditLog(actor=user.name, action=action, technician_id=tech.id if tech else None, detail=detail))
+
+
+def describe(lic: License) -> str:
+    return f"{trade_label(lic.trade)} {lic.license_type} {lic.number}, expires {lic.expires_on.isoformat()}"
+
+
+def unique_number(db: Session, number: str, exclude_id: int | None = None) -> None:
+    other = db.scalar(select(License).where(License.number == number, License.id != (exclude_id or 0)))
+    if other:
+        owner = db.get(Technician, other.technician_id)
+        raise HTTPException(
+            status_code=409,
+            detail=f"License {number} is already on record for {owner.name if owner else 'another technician'}. "
+                   f"One license belongs to one person.",
+        )
 
 
 def get_tech(db: Session, tech_id: int) -> Technician:
@@ -262,6 +283,8 @@ def tech_response(db: Session, tech: Technician) -> dict:
 def create_technician(data: TechnicianIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     tech = Technician(name=data.name.strip(), phone=normalize_phone(data.phone), trades=sorted(set(data.trades)))
     db.add(tech)
+    db.flush()
+    audit(db, user, "tech_added", tech, f"Added {tech.name} ({tech.phone}), trades: {', '.join(tech.trades)}.")
     db.commit()
     return tech_response(db, tech)
 
@@ -270,17 +293,24 @@ def create_technician(data: TechnicianIn, user: User = Depends(current_user), db
 def update_technician(tech_id: int, data: TechnicianUpdateIn,
                       user: User = Depends(current_user), db: Session = Depends(get_db)):
     tech = get_tech(db, tech_id)
-    if data.name is not None:
+    changes = []
+    if data.name is not None and data.name.strip() != tech.name:
+        changes.append(f"name {tech.name} → {data.name.strip()}")
         tech.name = data.name.strip()
-    if data.phone is not None:
+    if data.phone is not None and normalize_phone(data.phone) != tech.phone:
+        changes.append(f"phone {tech.phone} → {normalize_phone(data.phone)}")
         tech.phone = normalize_phone(data.phone)
-    if data.trades is not None:
+    if data.trades is not None and sorted(set(data.trades)) != sorted(tech.trades or []):
+        changes.append(f"trades → {', '.join(sorted(set(data.trades)))}")
         tech.trades = sorted(set(data.trades))
     if data.active is False and tech.active:
         if active_counts(db).get(tech.id):
             raise HTTPException(status_code=409, detail=f"{tech.name} still has open jobs. Reassign or close them first.")
-    if data.active is not None:
+    if data.active is not None and data.active != tech.active:
+        changes.append("reactivated" if data.active else "deactivated")
         tech.active = data.active
+    if changes:
+        audit(db, user, "tech_changed", tech, "; ".join(changes) + ".")
     db.commit()
     return tech_response(db, tech)
 
@@ -304,6 +334,7 @@ async def upload_photo(tech_id: int, file: UploadFile = File(...),
     if tech.photo:
         (folder / tech.photo).unlink(missing_ok=True)
     tech.photo = name
+    audit(db, user, "photo", tech, "Photo changed.")
     db.commit()
     return tech_response(db, tech)
 
@@ -313,6 +344,7 @@ def regenerate_link(tech_id: int, user: User = Depends(current_user), db: Sessio
     """New private link for the technician. The old link stops working immediately."""
     tech = get_tech(db, tech_id)
     tech.access_token = new_token()
+    audit(db, user, "link", tech, "New private link; the old one stopped working.")
     db.commit()
     return tech_response(db, tech)
 
@@ -320,26 +352,57 @@ def regenerate_link(tech_id: int, user: User = Depends(current_user), db: Sessio
 @router.post("/technicians/{tech_id}/licenses", status_code=201)
 def add_license(tech_id: int, data: LicenseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     tech = get_tech(db, tech_id)
-    tech.licenses.append(License(
-        trade=data.trade, license_type=data.license_type.strip(),
-        number=data.number.strip().upper(), expires_on=data.expires_on,
-    ))
+    code, number = normalize_license(data.trade, data.license_type, data.number, data.expires_on)
+    unique_number(db, number)
+    lic = License(trade=data.trade, license_type=code, number=number, expires_on=data.expires_on)
+    tech.licenses.append(lic)
     if data.trade not in (tech.trades or []):
         tech.trades = sorted(set((tech.trades or []) + [data.trade]))
+    audit(db, user, "license_added", tech, f"Added {describe(lic)}. Not verified yet.")
     db.commit()
     return tech_response(db, tech)
+
+
+def get_license(db: Session, tech: Technician, license_id: int) -> License:
+    lic = db.get(License, license_id)
+    if not lic or lic.technician_id != tech.id:
+        raise HTTPException(status_code=404, detail="License not found.")
+    return lic
 
 
 @router.put("/technicians/{tech_id}/licenses/{license_id}")
 def update_license(tech_id: int, license_id: int, data: LicenseIn,
                    user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Any change makes the license unverified again, so a date pushed forward or a number
+    swapped can't be used until the owner checks it on DBPR."""
     tech = get_tech(db, tech_id)
-    lic = db.get(License, license_id)
-    if not lic or lic.technician_id != tech.id:
-        raise HTTPException(status_code=404, detail="License not found.")
-    lic.trade, lic.license_type = data.trade, data.license_type.strip()
-    lic.number, lic.expires_on = data.number.strip().upper(), data.expires_on
+    lic = get_license(db, tech, license_id)
+    code, number = normalize_license(data.trade, data.license_type, data.number, data.expires_on)
+    unique_number(db, number, exclude_id=lic.id)
+    before = describe(lic)
+    lic.trade, lic.license_type, lic.number, lic.expires_on = data.trade, code, number, data.expires_on
+    if describe(lic) == before:
+        return tech_response(db, tech)  # nothing changed: keep the verification
+    lic.verified_at, lic.verified_by = None, None
     assert_active_jobs_still_covered(db, tech)
+    audit(db, user, "license_changed", tech, f"Changed {before} → {describe(lic)}. Needs verifying again.")
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.post("/technicians/{tech_id}/licenses/{license_id}/verify")
+def verify_license(tech_id: int, license_id: int, data: VerifyIn,
+                   user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    """Owner only: confirms the license was checked on DBPR (active, right person, same expiry)."""
+    if not data.confirmed:
+        raise HTTPException(status_code=422, detail="Tick the box to confirm you checked it on DBPR.")
+    tech = get_tech(db, tech_id)
+    lic = get_license(db, tech, license_id)
+    from ..licensing import today_local
+    if lic.expires_on < today_local():
+        raise HTTPException(status_code=409, detail="This license has expired. Update it with the renewed license from DBPR.")
+    lic.verified_at, lic.verified_by = utcnow(), user.name
+    audit(db, user, "license_verified", tech, f"Verified {describe(lic)} on DBPR.")
     db.commit()
     return tech_response(db, tech)
 
@@ -347,10 +410,17 @@ def update_license(tech_id: int, license_id: int, data: LicenseIn,
 @router.delete("/technicians/{tech_id}/licenses/{license_id}")
 def delete_license(tech_id: int, license_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     tech = get_tech(db, tech_id)
-    lic = db.get(License, license_id)
-    if not lic or lic.technician_id != tech.id:
-        raise HTTPException(status_code=404, detail="License not found.")
+    lic = get_license(db, tech, license_id)
+    text = describe(lic)
     tech.licenses.remove(lic)
     assert_active_jobs_still_covered(db, tech)
+    audit(db, user, "license_removed", tech, f"Removed {text}.")
     db.commit()
     return tech_response(db, tech)
+
+
+@router.get("/technicians/{tech_id}/history")
+def technician_history(tech_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    rows = db.scalars(select(AuditLog).where(AuditLog.technician_id == tech.id).order_by(AuditLog.id.desc()).limit(200)).all()
+    return [{"at": r.at.isoformat(), "actor": r.actor, "action": r.action, "detail": r.detail} for r in rows]

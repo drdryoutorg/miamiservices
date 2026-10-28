@@ -11,17 +11,21 @@ TRADES: dict[str, dict[str, str]] = {
 # Florida (DBPR) requires a license for these trades. Hard rule, no exceptions.
 LICENSED_TRADES = {"hvac", "electrical", "plumbing"}
 
-# Common Florida license classes, offered as suggestions in the dispatch board.
-LICENSE_TYPE_SUGGESTIONS = {
-    "electrical": ["EC (Certified Electrical Contractor)", "ER (Registered Electrical Contractor)"],
-    "plumbing": ["CFC (Certified Plumbing Contractor)", "RF (Registered Plumbing Contractor)"],
-    "hvac": [
-        "CAC (Certified Air Conditioning Contractor)",
-        "CMC (Certified Mechanical Contractor)",
-        "RA (Registered Air Conditioning Contractor)",
-        "RM (Registered Mechanical Contractor)",
-    ],
+# Florida (DBPR) license classes accepted for each licensed trade. A license number always
+# starts with its class code, e.g. EC13008123, CFC1428765, CAC1819944, RA0067120.
+LICENSE_TYPES = {
+    "electrical": {"EC": "Certified Electrical Contractor", "ER": "Registered Electrical Contractor"},
+    "plumbing": {"CFC": "Certified Plumbing Contractor", "RF": "Registered Plumbing Contractor"},
+    "hvac": {
+        "CAC": "Certified Air Conditioning Contractor",
+        "CMC": "Certified Mechanical Contractor",
+        "RA": "Registered Air Conditioning Contractor",
+        "RM": "Registered Mechanical Contractor",
+    },
 }
+
+# Where the owner checks a license before verifying it.
+DBPR_LOOKUP_URL = "https://www.myfloridalicense.com/"
 
 
 def trade_label(code: str, lang: str = "en") -> str:

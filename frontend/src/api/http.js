@@ -62,6 +62,8 @@ export const httpApi = {
   regenerateTechLink: (id) => req("POST", `/api/technicians/${id}/link`),
   addLicense: (techId, data) => req("POST", `/api/technicians/${techId}/licenses`, data),
   updateLicense: (techId, licId, data) => req("PUT", `/api/technicians/${techId}/licenses/${licId}`, data),
+  verifyLicense: (techId, licId) => req("POST", `/api/technicians/${techId}/licenses/${licId}/verify`, { confirmed: true }),
+  techHistory: (techId) => req("GET", `/api/technicians/${techId}/history`),
   deleteLicense: (techId, licId) => req("DELETE", `/api/technicians/${techId}/licenses/${licId}`),
   // technician view
   getTechJobs: (token) => req("GET", `/api/tech/${enc(token)}`),

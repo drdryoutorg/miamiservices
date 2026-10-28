@@ -5,8 +5,9 @@ technician without a matching, unexpired Florida license on record. Emergencies 
 waive it, and the dispatcher cannot override it.
 """
 
+import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import ACTIVE_ASSIGNED, Job, Technician
-from .trades import LICENSED_TRADES, trade_label
+from .trades import LICENSE_TYPES, LICENSED_TRADES, trade_label
 
 
 def today_local() -> date:
@@ -47,10 +48,18 @@ def check(tech: Technician, trade: str, on: date | None = None) -> Eligibility:
 
     if trade in LICENSED_TRADES:
         matching = [lic for lic in tech.licenses if lic.trade == trade and lic.number.strip()]
-        valid = [lic for lic in matching if lic.expires_on >= on]
+        current = [lic for lic in matching if lic.expires_on >= on]
+        valid = [lic for lic in current if lic.verified_at is not None]
         if valid:
             lic = max(valid, key=lambda item: item.expires_on)
-            return Eligibility(True, False, False, f"Florida {label} license {lic.number}, valid until {lic.expires_on.isoformat()}.")
+            return Eligibility(True, False, False, f"Florida {label} license {lic.number}, verified, valid until {lic.expires_on.isoformat()}.")
+        if current:
+            lic = max(current, key=lambda item: item.expires_on)
+            return Eligibility(
+                False, True, False,
+                f"Blocked: {tech.name}'s Florida {label} license {lic.number} hasn't been verified on DBPR yet. "
+                f"The owner must verify it first.",
+            )
         if matching:
             last = max(matching, key=lambda item: item.expires_on)
             return Eligibility(
@@ -92,3 +101,28 @@ def assert_active_jobs_still_covered(db: Session, tech: Technician) -> None:
                     f"Reassign or close {job.code} first."
                 ),
             )
+
+
+def normalize_license(trade: str, license_type: str, number: str, expires_on: date) -> tuple[str, str]:
+    """Check a license before it is saved. Returns (class code, normalized number).
+    Refuses anything that can't be a real Florida license of that trade."""
+    types = LICENSE_TYPES.get(trade, {})
+    code = (license_type or "").strip().upper().split(" ")[0]
+    if code not in types:
+        raise HTTPException(
+            status_code=422,
+            detail=f"A {trade_label(trade)} license must be one of: " + ", ".join(f"{c} ({n})" for c, n in types.items()) + ".",
+        )
+    num = re.sub(r"[\s-]", "", (number or "").upper())
+    if not re.fullmatch(rf"{code}\d{{5,8}}", num):
+        raise HTTPException(
+            status_code=422,
+            detail=f"A {code} license number is {code} followed by its digits, e.g. {code}1234567. Copy it exactly from DBPR.",
+        )
+    if expires_on > today_local() + timedelta(days=settings.license_max_days_ahead):
+        raise HTTPException(
+            status_code=422,
+            detail="Florida contractor licenses are renewed every 2 years, so this expiry date can't be right. "
+                   "Use the exact date shown on DBPR.",
+        )
+    return code, num

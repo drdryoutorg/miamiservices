@@ -58,7 +58,8 @@ def client():
     Base.metadata.create_all(engine)
     ratelimit.reset()
     with SessionLocal() as db:
-        db.add(User(name="Ernesto", email="ernesto@example.com", password_hash=hash_password("correct-horse-1")))
+        db.add(User(name="Ernesto", email="ernesto@example.com", role="owner", password_hash=hash_password("correct-horse-1")))
+        db.add(User(name="Coordinator", email="coord@example.com", role="dispatcher", password_hash=hash_password("correct-horse-2")))
         db.commit()
     with TestClient(app) as c:
         yield c
@@ -69,3 +70,12 @@ def staff(client):
     r = client.post("/api/auth/login", json={"email": "ernesto@example.com", "password": "correct-horse-1"})
     assert r.status_code == 200, r.text
     return client
+
+
+@pytest.fixture()
+def coordinator(client):
+    """A second, non-owner dispatcher with their own session."""
+    with TestClient(app) as c:
+        r = c.post("/api/auth/login", json={"email": "coord@example.com", "password": "correct-horse-2"})
+        assert r.status_code == 200, r.text
+        yield c

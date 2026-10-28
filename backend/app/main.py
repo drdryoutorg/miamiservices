@@ -23,7 +23,12 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Miami Rescue 24/7 — Pilot", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(
+    title="Miami Rescue 24/7 — Pilot", lifespan=lifespan,
+    docs_url="/api/docs" if settings.api_docs else None,
+    redoc_url=None,
+    openapi_url="/api/openapi.json" if settings.api_docs else None,
+)
 app.include_router(public.router)
 app.include_router(auth.router)
 app.include_router(staff.router)

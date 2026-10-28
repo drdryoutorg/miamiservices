@@ -8,7 +8,7 @@ import { ApiError } from "./error";
 import { store } from "../lib/storage";
 import { LICENSED_TRADES, TRADES, todayMiami, tradeLabel } from "../lib/format";
 
-const KEY = "mr-demo-v3";
+const KEY = "mr-demo-v4";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES };
@@ -21,10 +21,12 @@ const SERVICES = [
   { code: "mold", trade: "mold", name_en: "Mold", name_es: "Moho" },
 ];
 const LICENSE_TYPES = {
-  electrical: ["EC (Certified Electrical Contractor)", "ER (Registered Electrical Contractor)"],
-  plumbing: ["CFC (Certified Plumbing Contractor)", "RF (Registered Plumbing Contractor)"],
-  hvac: ["CAC (Certified Air Conditioning Contractor)", "CMC (Certified Mechanical Contractor)", "RA (Registered Air Conditioning Contractor)", "RM (Registered Mechanical Contractor)"],
+  electrical: { EC: "Certified Electrical Contractor", ER: "Registered Electrical Contractor" },
+  plumbing: { CFC: "Certified Plumbing Contractor", RF: "Registered Plumbing Contractor" },
+  hvac: { CAC: "Certified Air Conditioning Contractor", CMC: "Certified Mechanical Contractor", RA: "Registered Air Conditioning Contractor", RM: "Registered Mechanical Contractor" },
 };
+const DBPR_URL = "https://www.myfloridalicense.com/";
+const LICENSE_MAX_DAYS_AHEAD = 800;
 // Same list as backend/app/data/service_area.json (the demo can't read backend files).
 const SERVICE_ZIPS = new Set(("33010 33012 33013 33014 33015 33016 33018 33030 33031 33032 33033 33034 33035 33039 " +
   "33054 33055 33056 33109 33122 33125 33126 33127 33128 33129 33130 33131 33132 33133 33134 33135 33136 33137 33138 " +
@@ -64,15 +66,18 @@ function avatar(name, hue) {
 
 function seed() {
   const today = todayMiami();
+  const ok = { verified_at: isoAgo(60 * 24 * 20), verified_by: "Ernesto Oliva" };
   const techs = [
     { id: 1, name: "Carlos Méndez", phone: "+13055550111", trades: ["electrical"], photo_url: avatar("Carlos Méndez", 205), active: true, access_token: newToken(),
-      licenses: [{ id: 1, trade: "electrical", license_type: "EC (Certified Electrical Contractor)", number: "EC13008123", expires_on: addDays(today, 400) }] },
+      licenses: [{ id: 1, trade: "electrical", license_type: "EC", number: "EC13008123", expires_on: addDays(today, 400), ...ok }] },
     { id: 2, name: "Yolanda Pérez", phone: "+13055550122", trades: ["hvac"], photo_url: avatar("Yolanda Pérez", 15), active: true, access_token: newToken(),
-      licenses: [{ id: 2, trade: "hvac", license_type: "CAC (Certified Air Conditioning Contractor)", number: "CAC1819944", expires_on: addDays(today, 210) }] },
+      licenses: [{ id: 2, trade: "hvac", license_type: "CAC", number: "CAC1819944", expires_on: addDays(today, 210), ...ok }] },
     { id: 3, name: "Rafael Ortiz", phone: "+13055550133", trades: ["hvac", "electrical"], photo_url: avatar("Rafael Ortiz", 150), active: true, access_token: newToken(),
-      licenses: [{ id: 3, trade: "hvac", license_type: "RA (Registered Air Conditioning Contractor)", number: "RA0067120", expires_on: addDays(today, -9) }] },
+      licenses: [{ id: 3, trade: "hvac", license_type: "RA", number: "RA0067120", expires_on: addDays(today, -9), ...ok }] },
     { id: 4, name: "Luis Herrera", phone: "+13055550144", trades: ["plumbing"], photo_url: avatar("Luis Herrera", 260), active: true, access_token: newToken(),
-      licenses: [{ id: 4, trade: "plumbing", license_type: "CFC (Certified Plumbing Contractor)", number: "CFC1428765", expires_on: addDays(today, 18) }] },
+      licenses: [{ id: 4, trade: "plumbing", license_type: "CFC", number: "CFC1428765", expires_on: addDays(today, 18), ...ok }] },
+    { id: 6, name: "Miguel Santos", phone: "+13055550166", trades: ["plumbing"], photo_url: avatar("Miguel Santos", 95), active: true, access_token: newToken(),
+      licenses: [{ id: 5, trade: "plumbing", license_type: "CFC", number: "CFC1431122", expires_on: addDays(today, 500), verified_at: null, verified_by: null }] },
     { id: 5, name: "Ana Castillo", phone: "+13055550155", trades: ["water", "mold"], photo_url: avatar("Ana Castillo", 330), active: true, access_token: newToken(), licenses: [] },
   ];
   const svc = (code) => SERVICES.find((s) => s.code === code);
@@ -109,7 +114,8 @@ function seed() {
     job(4, "water-damage", "en_route", 5, 63, { customer_name: "Jorge Salinas", customer_phone: "+13055550167", street: "2301 SW 27th Ave", zip: "33145", description: "Se inundó el baño y el pasillo por el calentador.", language: "es", dispatcher_notes: "Gate code 4411. Park in visitor spot 3." }),
     job(5, "ac-repair", "done", 2, 260, { customer_name: "Hannah Brooks", customer_phone: "+13055550199", street: "300 Alton Rd", zip: "33139", description: "AC blowing warm air." }),
   ];
-  return { seq: { job: 5, tech: 5, lic: 4, event: 100 }, technicians: techs, jobs, session: null };
+  const audit = [{ at: isoAgo(60 * 24 * 3), actor: "Coordinator", action: "license_added", technician_id: 6, detail: "Added Plumbing CFC CFC1431122. Not verified yet." }];
+  return { seq: { job: 5, tech: 6, lic: 5, event: 100 }, technicians: techs, jobs, audit, session: null };
 }
 
 let db = load();
@@ -146,10 +152,15 @@ function check(tech, trade, on = todayMiami()) {
   if (!tech.active) return { ok: false, hard_block: true, needs_confirm: false, reason: `${tech.name} is inactive.` };
   if (LICENSED_TRADES.includes(trade)) {
     const matching = tech.licenses.filter((l) => l.trade === trade && l.number.trim());
-    const valid = matching.filter((l) => l.expires_on >= on);
+    const current = matching.filter((l) => l.expires_on >= on);
+    const valid = current.filter((l) => l.verified_at);
     if (valid.length) {
       const l = valid.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
-      return { ok: true, hard_block: false, needs_confirm: false, reason: `Florida ${label} license ${l.number}, valid until ${l.expires_on}.` };
+      return { ok: true, hard_block: false, needs_confirm: false, reason: `Florida ${label} license ${l.number}, verified, valid until ${l.expires_on}.` };
+    }
+    if (current.length) {
+      const l = current.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
+      return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${tech.name}'s Florida ${label} license ${l.number} hasn't been verified on DBPR yet. The owner must verify it first.` };
     }
     if (matching.length) {
       const l = matching.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
@@ -189,6 +200,29 @@ function setAddress(job, street, unit, zipRaw, customer) {
   });
 }
 
+function normalizeLicense(data) {
+  const types = LICENSE_TYPES[data.trade] || {};
+  const code = (data.license_type || "").trim().toUpperCase().split(" ")[0];
+  if (!types[code]) fail(422, `A ${tradeLabel(data.trade)} license must be one of: ${Object.entries(types).map(([c, n]) => `${c} (${n})`).join(", ")}.`);
+  const number = (data.number || "").toUpperCase().replace(/[\s-]/g, "");
+  if (!new RegExp(`^${code}\\d{5,8}$`).test(number)) fail(422, `A ${code} license number is ${code} followed by its digits, e.g. ${code}1234567. Copy it exactly from DBPR.`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on || "")) fail(422, "Enter the expiry date.");
+  if (data.expires_on > addDays(todayMiami(), LICENSE_MAX_DAYS_AHEAD)) fail(422, "Florida contractor licenses are renewed every 2 years, so this expiry date can't be right. Use the exact date shown on DBPR.");
+  return { trade: data.trade, license_type: code, number, expires_on: data.expires_on };
+}
+function uniqueNumber(number, excludeId = 0) {
+  for (const t of db.technicians) {
+    if (t.licenses.some((l) => l.number === number && l.id !== excludeId)) {
+      fail(409, `License ${number} is already on record for ${t.name}. One license belongs to one person.`);
+    }
+  }
+}
+const describeLicense = (l) => `${tradeLabel(l.trade)} ${l.license_type} ${l.number}, expires ${l.expires_on}`;
+function audit(user, action, tech, detail) {
+  db.audit = db.audit || [];
+  db.audit.push({ at: now(), actor: user.name, action, technician_id: tech.id, detail });
+}
+
 function applyStatus(job, status, reason) {
   const t = now();
   if (status === "cancelled") {
@@ -223,6 +257,7 @@ const firstName = (n) => (n || "").trim().split(" ")[0];
 const waLink = (phone, text) => `https://wa.me/${phone.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
 
 function licenseOut(l) {
+  l = { ...l, verified: !!l.verified_at };
   const days = Math.round((new Date(`${l.expires_on}T12:00:00Z`) - new Date(`${todayMiami()}T12:00:00Z`)) / 86400000);
   return { ...l, expired: days < 0, expires_soon: days >= 0 && days <= 30 };
 }
@@ -366,7 +401,7 @@ export const demoApi = {
 
   login: (email, password) => run(() => {
     if (email.trim().toLowerCase() !== "ernesto@miamirescue247.com" || password !== "pilot2026") fail(401, "Email or password is incorrect.");
-    db.session = { id: 1, name: "Ernesto Oliva", email: "ernesto@miamirescue247.com" };
+    db.session = { id: 1, name: "Ernesto Oliva", email: "ernesto@miamirescue247.com", role: "owner" };
     return db.session;
   }),
   logout: () => run(() => { db.session = null; return { ok: true }; }),
@@ -491,7 +526,7 @@ export const demoApi = {
   listTechnicians: () => run(() => {
     requireSession();
     const techs = [...db.technicians].sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
-    return { technicians: techs.map(techOut), license_types: LICENSE_TYPES };
+    return { technicians: techs.map(techOut), license_types: LICENSE_TYPES, dbpr_url: DBPR_URL, can_verify: db.session.role === "owner" };
   }),
   createTechnician: (data) => run(() => {
     requireSession();
@@ -499,6 +534,7 @@ export const demoApi = {
     validate(data.trades?.length, "Pick at least one trade.");
     db.seq.tech += 1;
     const t = { id: db.seq.tech, name: data.name.trim(), phone: normalizePhone(data.phone), trades: [...new Set(data.trades)].sort(), photo_url: null, active: true, access_token: newToken(), licenses: [] };
+    audit(db.session, "tech_added", t, `Added ${t.name} (${t.phone}), trades: ${t.trades.join(", ")}.`);
     db.technicians.push(t);
     return techOut(t);
   }),
@@ -520,31 +556,55 @@ export const demoApi = {
   },
   regenerateTechLink: (id) => run(() => { requireSession(); const t = getTech(id); t.access_token = newToken(); return techOut(t); }),
   addLicense: (techId, data) => run(() => {
-    requireSession();
+    const u = requireSession();
     const t = getTech(techId);
-    validate(LICENSED_TRADES.includes(data.trade), "Pick a licensed trade.");
-    validate((data.license_type || "").trim(), "Enter the license type.");
-    validate((data.number || "").trim().length >= 3, "Enter the license number.");
-    validate(/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on || ""), "Enter the expiry date.");
+    const lic = normalizeLicense(data);
+    uniqueNumber(lic.number);
     db.seq.lic += 1;
-    t.licenses.push({ id: db.seq.lic, trade: data.trade, license_type: data.license_type.trim(), number: data.number.trim().toUpperCase(), expires_on: data.expires_on });
+    const l = { id: db.seq.lic, ...lic, verified_at: null, verified_by: null };
+    t.licenses.push(l);
     if (!t.trades.includes(data.trade)) t.trades = [...t.trades, data.trade].sort();
+    audit(u, "license_added", t, `Added ${describeLicense(l)}. Not verified yet.`);
     return techOut(t);
   }),
   updateLicense: (techId, licId, data) => run(() => {
-    requireSession();
+    const u = requireSession();
     const t = getTech(techId);
     const l = t.licenses.find((x) => x.id === Number(licId));
     if (!l) fail(404, "License not found.");
-    Object.assign(l, { trade: data.trade, license_type: data.license_type.trim(), number: data.number.trim().toUpperCase(), expires_on: data.expires_on });
+    const lic = normalizeLicense(data);
+    uniqueNumber(lic.number, l.id);
+    const before = describeLicense(l);
+    Object.assign(l, lic);
+    if (describeLicense(l) === before) return techOut(t);
+    l.verified_at = null; l.verified_by = null;   // any change needs verifying again
     assertActiveJobsCovered(t);
+    audit(u, "license_changed", t, `Changed ${before} → ${describeLicense(l)}. Needs verifying again.`);
     return techOut(t);
   }),
-  deleteLicense: (techId, licId) => run(() => {
-    requireSession();
+  verifyLicense: (techId, licId) => run(() => {
+    const u = requireSession();
+    if (u.role !== "owner") fail(403, "Only the owner account can do this.");
     const t = getTech(techId);
+    const l = t.licenses.find((x) => x.id === Number(licId));
+    if (!l) fail(404, "License not found.");
+    if (l.expires_on < todayMiami()) fail(409, "This license has expired. Update it with the renewed license from DBPR.");
+    l.verified_at = now(); l.verified_by = u.name;
+    audit(u, "license_verified", t, `Verified ${describeLicense(l)} on DBPR.`);
+    return techOut(t);
+  }),
+  techHistory: (techId) => run(() => {
+    requireSession();
+    return (db.audit || []).filter((h) => h.technician_id === Number(techId)).slice().reverse();
+  }),
+  deleteLicense: (techId, licId) => run(() => {
+    const u = requireSession();
+    const t = getTech(techId);
+    const l = t.licenses.find((x) => x.id === Number(licId));
+    if (!l) fail(404, "License not found.");
     t.licenses = t.licenses.filter((x) => x.id !== Number(licId));
     assertActiveJobsCovered(t);
+    audit(u, "license_removed", t, `Removed ${describeLicense(l)}.`);
     return techOut(t);
   }),
 

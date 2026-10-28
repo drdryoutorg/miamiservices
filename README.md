@@ -20,6 +20,18 @@ ways around it:
 - removing a license, or changing its expiry or trade, while the technician has an open job that needs it
 - reopening a closed job for a technician whose license has since expired
 
+**Licenses must be real and verified.** A license only counts once the **owner** account (Ernesto)
+has looked it up on Florida's official DBPR site and marked it verified; his name and the time are
+recorded. On top of that:
+
+- the class must match the trade (EC/ER electrical, CFC/RF plumbing, CAC/CMC/RA/RM HVAC) and the number
+  must have that class's format (e.g. `EC13008123`), so made-up or mistyped numbers are refused
+- any change to a license (number, class, trade, expiry) makes it **unverified** again, so pushing an
+  expired date forward doesn't work
+- an expiry more than ~2 years ahead is refused (Florida contractor licenses renew every 2 years)
+- one license number can be on only one technician, so licenses can't be copied between people
+- every technician and license change is kept in a permanent **History** (who, what, when)
+
 Every refused attempt is recorded in the job's Activity log. A license is valid through its
 expiry date on the Miami calendar. Water and mold jobs need no license; assigning one to a technician
 who doesn't list that trade asks the dispatcher to confirm first.
@@ -123,10 +135,12 @@ customers get `request.miamirescue247.com/track/<private-code>`.
    ```
 7. **Dispatcher logins** (one per person; you'll be asked for a password):
    ```bash
-   docker compose exec api python -m app.cli create-dispatcher --name "Ernesto Oliva" --email info@miamirescue247.com
+   docker compose exec api python -m app.cli create-dispatcher --name "Ernesto Oliva" --email info@miamirescue247.com --owner
    docker compose exec api python -m app.cli create-dispatcher --name "Coordinator Name" --email coordinator@miamirescue247.com
    ```
-   Other commands: `set-password --email …`, `disable-dispatcher --email …`, `list-dispatchers`.
+   `--owner` gives Ernesto the one extra power: verifying technicians' licenses. Other commands:
+   `set-role --email … --role owner|dispatcher`, `set-password --email …`, `disable-dispatcher --email …`,
+   `list-dispatchers`.
 8. **Team:** log in at `https://app.miamirescue247.com`, open **Technicians**, add each technician with
    trades, photo and Florida licenses, then press **Send by WhatsApp** to give them their private link
    (ask them to add it to their iPhone home screen).
@@ -146,6 +160,21 @@ customers get `request.miamirescue247.com/track/<private-code>`.
 cd /opt/miami-rescue && git pull && docker compose up -d --build
 ```
 Database migrations run automatically when the API starts.
+
+**One-off step when upgrading to license verification.** That release adds owner and dispatcher
+roles, and only the owner can verify a license. Existing logins all become dispatchers, so if you
+have more than one, nobody can verify and licensed-trade jobs can't be assigned until you run:
+
+```bash
+docker compose exec api python -m app.cli set-role --email info@miamirescue247.com --role owner
+```
+
+The same migration tidies the licenses already on record: it stores the class code on its own
+(`EC`), removes spaces and dashes from numbers, and where a renewal was entered as a second row
+with the same number it keeps the later one and notes the other in that technician's History.
+If the same number is on two different technicians it stops and names them, because only you can
+say whose it is; sort that out in the Technicians tab and deploy again. Licenses stay unverified
+until you check each on myfloridalicense.com and mark it verified.
 
 ## The database in production
 

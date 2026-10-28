@@ -1,6 +1,7 @@
 """Admin commands.
 
-  python -m app.cli create-dispatcher --name "Ernesto Oliva" --email info@miamirescue247.com
+  python -m app.cli create-dispatcher --name "Ernesto Oliva" --email info@miamirescue247.com --owner
+  python -m app.cli set-role --email info@miamirescue247.com --role owner
   python -m app.cli set-password --email info@miamirescue247.com
   python -m app.cli list-dispatchers
   python -m app.cli test-whatsapp --to +13055550100 [--lang es | --tech]
@@ -57,6 +58,10 @@ def main() -> None:
     create = sub.add_parser("create-dispatcher")
     create.add_argument("--name", required=True)
     create.add_argument("--email", required=True)
+    create.add_argument("--owner", action="store_true", help="can verify licenses (Ernesto)")
+    role = sub.add_parser("set-role")
+    role.add_argument("--email", required=True)
+    role.add_argument("--role", choices=["owner", "dispatcher"], required=True)
     reset = sub.add_parser("set-password")
     reset.add_argument("--email", required=True)
     disable = sub.add_parser("disable-dispatcher")
@@ -75,17 +80,22 @@ def main() -> None:
     with SessionLocal() as db:
         if args.cmd == "list-dispatchers":
             for u in db.scalars(select(User).order_by(User.id)):
-                print(f"{u.id}\t{u.email}\t{u.name}\t{'active' if u.is_active else 'disabled'}")
+                print(f"{u.id}\t{u.email}\t{u.name}\t{u.role}\t{'active' if u.is_active else 'disabled'}")
             return
         user = db.scalar(select(User).where(func.lower(User.email) == args.email.lower()))
         if args.cmd == "create-dispatcher":
             if user:
                 sys.exit("A dispatcher with that email already exists.")
-            db.add(User(name=args.name, email=args.email.lower(), password_hash=hash_password(ask_password())))
+            role = "owner" if args.owner else "dispatcher"
+            db.add(User(name=args.name, email=args.email.lower(), role=role, password_hash=hash_password(ask_password())))
             db.commit()
-            print(f"Created dispatcher {args.email}")
+            print(f"Created {role} {args.email}")
         elif not user:
             sys.exit("No dispatcher with that email.")
+        elif args.cmd == "set-role":
+            user.role = args.role
+            db.commit()
+            print(f"{user.email} is now {args.role}.")
         elif args.cmd == "set-password":
             user.password_hash = hash_password(ask_password())
             user.is_active = True

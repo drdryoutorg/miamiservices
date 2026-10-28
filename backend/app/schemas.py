@@ -89,9 +89,14 @@ class TechnicianUpdateIn(BaseModel):
 
 class LicenseIn(BaseModel):
     trade: Literal["hvac", "electrical", "plumbing"]
-    license_type: str = Field(min_length=1, max_length=80)
+    license_type: str = Field(min_length=1, max_length=80)  # class code: EC, ER, CFC, RF, CAC, CMC, RA, RM
     number: str = Field(min_length=3, max_length=60)
     expires_on: date
+
+
+class VerifyIn(BaseModel):
+    # The owner ticks "I checked this on DBPR: active, name matches, same expiry date".
+    confirmed: bool
 
 
 class TechStatusIn(BaseModel):

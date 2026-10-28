@@ -31,6 +31,12 @@ def make_session(user: User) -> str:
     return jwt.encode(payload, settings.secret_key, algorithm="HS256")
 
 
+def require_owner_role(user: User) -> User:
+    if user.role != "owner":
+        raise HTTPException(status_code=403, detail="Only the owner account can do this.")
+    return user
+
+
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     token = request.cookies.get(COOKIE)
     if not token:
@@ -43,3 +49,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Log in to continue.")
     return user
+
+
+def current_owner(user: User = Depends(current_user)) -> User:
+    return require_owner_role(user)
