@@ -401,6 +401,11 @@ def verify_license(tech_id: int, license_id: int, data: VerifyIn,
     from ..licensing import today_local
     if lic.expires_on < today_local():
         raise HTTPException(status_code=409, detail="This license has expired. Update it with the renewed license from DBPR.")
+    # Licenses entered before the format rules existed must be corrected before they can count.
+    try:
+        normalize_license(lic.trade, lic.license_type, lic.number, lic.expires_on)
+    except HTTPException as exc:
+        raise HTTPException(status_code=422, detail=f"Edit this license first: {exc.detail}")
     lic.verified_at, lic.verified_by = utcnow(), user.name
     audit(db, user, "license_verified", tech, f"Verified {describe(lic)} on DBPR.")
     db.commit()

@@ -109,3 +109,18 @@ def test_roles_are_reported(staff, coordinator):
     assert coordinator.get("/api/auth/me").json()["role"] == "dispatcher"
     assert staff.get("/api/technicians").json()["can_verify"] is True
     assert coordinator.get("/api/technicians").json()["can_verify"] is False
+
+
+def test_old_badly_formatted_license_cannot_be_verified(staff):
+    """A license typed in before the format rules (e.g. carried over by the upgrade) must be
+    corrected before the owner can verify it."""
+    from app.db import SessionLocal
+    from app.models import License
+    tech = make_tech(staff)
+    with SessionLocal() as db:
+        db.add(License(technician_id=tech["id"], trade="electrical", license_type="EC", number="12345",
+                       expires_on=TODAY + timedelta(days=300)))
+        db.commit()
+    lic = staff.get("/api/technicians").json()["technicians"][0]["licenses"][0]
+    r = staff.post(f"/api/technicians/{tech['id']}/licenses/{lic['id']}/verify", json={"confirmed": True})
+    assert r.status_code == 422 and r.json()["detail"].startswith("Edit this license first")
