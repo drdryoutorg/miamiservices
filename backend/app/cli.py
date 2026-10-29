@@ -6,6 +6,7 @@
   python -m app.cli list-dispatchers
   python -m app.cli test-whatsapp --to +13055550100 [--lang es | --tech]
   python -m app.cli generate-push-keys
+  python -m app.cli sync-dbpr
 """
 
 import argparse
@@ -42,6 +43,18 @@ def generate_push_keys() -> None:
     print(f"VAPID_PUBLIC_KEY={b64(raw_public)}")
     print(f"VAPID_PRIVATE_KEY={b64(raw_private)}")
     print("Keep the private key secret. Changing the keys later means everyone turns notifications on again.")
+
+
+def sync_dbpr() -> None:
+    """Download Florida's licensee extracts and re-check every license on file against them."""
+    from .dbpr import run_sync
+
+    ok, note, changes = run_sync()
+    print(note)
+    for line in changes:
+        print(f"  {line}")
+    if not ok:
+        sys.exit(1)
 
 
 def test_whatsapp(args) -> None:
@@ -85,6 +98,7 @@ def main() -> None:
     disable.add_argument("--email", required=True)
     sub.add_parser("list-dispatchers")
     sub.add_parser("generate-push-keys", help="make the VAPID keys for phone notifications")
+    sub.add_parser("sync-dbpr", help="refresh Florida's licensee data and re-check every license")
     test = sub.add_parser("test-whatsapp", help="send one sample WhatsApp through Twilio to check the setup")
     test.add_argument("--to", required=True, help="your own phone, e.g. +13055550100")
     test.add_argument("--lang", choices=["en", "es"], default="en")
@@ -93,6 +107,10 @@ def main() -> None:
 
     if args.cmd == "generate-push-keys":
         generate_push_keys()
+        return
+
+    if args.cmd == "sync-dbpr":
+        sync_dbpr()
         return
 
     if args.cmd == "test-whatsapp":

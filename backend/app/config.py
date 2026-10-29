@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     upload_dir: str = "./uploads"
     timezone: str = "America/New_York"
 
+    # Florida DBPR licensee data. The state publishes its licensee lists as free public-records
+    # downloads; we mirror them nightly and check every license against the state's own record.
+    # Turned off, or with the mirror stale, licenses are accepted on format alone as before.
+    dbpr_check: bool = True
+    dbpr_extract_base: str = "https://www2.myfloridalicense.com/sto/file_download/extracts"
+    dbpr_max_age_days: int = 14  # older than this and the mirror stops being trusted
+
     # Free US Census address lookup (no key). Turn off only if it causes problems.
     address_lookup: bool = True
     census_url: str = "https://geocoding.geo.census.gov/geocoder/locations/address"

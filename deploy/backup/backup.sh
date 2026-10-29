@@ -42,7 +42,10 @@ make_bundle() {
     rm -rf "$work"; mkdir -p "$work"
 
     # --file (not a > redirect) so the exit status is pg_dump's own.
-    if ! pg_dump --format=custom --compress=9 --file="$work/db.dump"; then
+    # dbpr_licenses is Florida's public licensee list, not our data: tens of thousands of rows
+    # that the nightly sync rebuilds from the state. Its schema is kept, its rows are not, so a
+    # backup stays small enough to take every half hour.
+    if ! pg_dump --format=custom --compress=9 --exclude-table-data=dbpr_licenses --file="$work/db.dump"; then
         log "FAILED: pg_dump returned an error"; rm -rf "$work"; return 1
     fi
     if ! pg_restore --list "$work/db.dump" > "$work/toc" 2>/dev/null; then

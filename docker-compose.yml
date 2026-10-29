@@ -89,6 +89,24 @@ services:
   # Backups of the database, technician photos and .env: every 30 minutes, checked, kept on
   # this droplet AND (once configured) encrypted and copied off-site. Restore-tested daily.
   # Unhealthy in `docker compose ps` whenever backups aren't really working. See docs/backups.md.
+  # Florida's licensee data, refreshed daily. Same image as the API, so nothing extra is built.
+  dbpr:
+    build: ./backend
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://mr:${POSTGRES_PASSWORD}@db:5432/mr
+      DBPR_SYNC_HOUR: ${DBPR_SYNC_HOUR:-12}
+      DBPR_SYNC_MINUTE: ${DBPR_SYNC_MINUTE:-20}
+    volumes:
+      - ./deploy/dbpr/sync.sh:/usr/local/bin/sync.sh:ro
+    command: ["sh", "/usr/local/bin/sync.sh"]
+    mem_limit: 512m
+    depends_on:
+      db:
+        condition: service_healthy
+
   backup:
     build: ./deploy/backup
     restart: unless-stopped

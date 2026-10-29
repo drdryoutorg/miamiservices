@@ -20,9 +20,28 @@ ways around it:
 - removing a license, or changing its expiry or trade, while the technician has an open job that needs it
 - reopening a closed job for a technician whose license has since expired
 
-**Licenses must be real and verified.** A license only counts once the **owner** account (Ernesto)
-has looked it up on Florida's official DBPR site and marked it verified; his name and the time are
-recorded. On top of that:
+**Licenses are checked against Florida's own record.** Florida publishes its licensee lists as free
+public-records downloads; there is no API, these flat files are the official channel. A copy is
+pulled every day into `dbpr_licenses`, and a license is refused unless the state's list agrees:
+
+- the number has to **exist** on the public record, so an invented one can't be entered at all
+- its class has to match the trade (an EC number can't be saved as a plumbing license)
+- it has to read **Current and Active**, which is what rules out the suspended, on-probation and
+  inactive licenses that still carry a future expiry date
+- the **expiry is taken from the state's row**, not from what was typed, so a date edited to look
+  current never gets stored
+
+The daily sync re-checks every license already on file, so one that is suspended or lapses stops
+counting on its own and the technician is blocked without anyone having to notice.
+
+If the download fails or the copy goes stale (`DBPR_MAX_AGE_DAYS`, 14 by default), licenses are
+accepted on their format alone, exactly as before — a state website being down must never stop the
+company dispatching an emergency — and the Technicians page says the automatic check is off.
+Run one by hand with `docker compose exec api python -m app.cli sync-dbpr`.
+
+**And verified by the owner.** The automatic check proves the license exists and is live; it cannot
+prove it belongs to *this* technician. That is still the **owner** account's job: Ernesto looks it
+up and marks it verified, and his name and the time are recorded. On top of that:
 
 - the class must match the trade (EC/ER electrical, CFC/RF plumbing, CAC/CMC/RA/RM HVAC) and the number
   must have that class's format (e.g. `EC13008123`), so made-up or mistyped numbers are refused

@@ -555,7 +555,10 @@ export const demoApi = {
   listTechnicians: () => run(() => {
     requireSession();
     const techs = [...db.technicians].sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
-    return { technicians: techs.map(techOut), license_types: LICENSE_TYPES, dbpr_url: DBPR_URL, can_verify: db.session.role === "owner" };
+    return { technicians: techs.map(techOut), license_types: LICENSE_TYPES, dbpr_url: DBPR_URL,
+      // The demo has no mirror of Florida's data, so it says so rather than implying a check ran.
+      dbpr: { on: false, checked_at: null, licenses: 0 },
+      can_verify: db.session.role === "owner" };
   }),
   createTechnician: (data) => run(() => {
     requireSession();

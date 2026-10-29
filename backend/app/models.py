@@ -111,6 +111,32 @@ class PushSubscription(Base):
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class DbprLicense(Base):
+    """One license from Florida DBPR's public licensee extract, rebuilt by the nightly sync.
+    Public record, not our data: the backup deliberately leaves its rows out."""
+
+    __tablename__ = "dbpr_licenses"
+    number: Mapped[str] = mapped_column(String(32), primary_key=True)  # full, e.g. EC13008123
+    class_code: Mapped[str] = mapped_column(String(8), index=True)
+    licensee_name: Mapped[str] = mapped_column(String(200), default="")
+    dba_name: Mapped[str] = mapped_column(String(200), default="")
+    county: Mapped[str] = mapped_column(String(4), default="")
+    status_primary: Mapped[str] = mapped_column(String(2), default="")    # C current, P probation, S suspended
+    status_secondary: Mapped[str] = mapped_column(String(2), default="")  # A active, I inactive
+    expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class DbprSync(Base):
+    """One run of the DBPR download, so the board can say how fresh the check is."""
+
+    __tablename__ = "dbpr_sync"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    rows: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str] = mapped_column(String(500), default="")
+
+
 class Job(Base):
     __tablename__ = "jobs"
     id: Mapped[int] = mapped_column(primary_key=True)

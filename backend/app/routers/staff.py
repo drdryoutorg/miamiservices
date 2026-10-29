@@ -15,7 +15,7 @@ from ..db import get_db
 from ..jobs import STATUS_LABELS, apply_status, log
 from ..licensing import assert_active_jobs_still_covered, check, normalize_license
 from ..models import ACTIVE_ASSIGNED, AuditLog, Job, License, Service, Technician, User, new_token, utcnow
-from .. import push
+from .. import dbpr, push
 from ..notify import send_assignment_messages
 from ..routers.public import create_job, set_address
 from ..schemas import (
@@ -293,6 +293,7 @@ def list_technicians(user: User = Depends(current_user), db: Session = Depends(g
         "technicians": [tech_out(t, counts.get(t.id, 0)) for t in techs],
         "license_types": LICENSE_TYPES,
         "dbpr_url": DBPR_LOOKUP_URL,
+        "dbpr": dbpr.status(db),
         "can_verify": user.role == "owner",
     }
 
@@ -403,7 +404,8 @@ def add_license(tech_id: int, data: LicenseIn, user: User = Depends(current_user
     tech = get_tech(db, tech_id)
     code, number = normalize_license(data.trade, data.license_type, data.number, data.expires_on)
     unique_number(db, number)
-    lic = License(trade=data.trade, license_type=code, number=number, expires_on=data.expires_on)
+    expires_on = dbpr.vet(db, data.trade, code, number, data.expires_on)
+    lic = License(trade=data.trade, license_type=code, number=number, expires_on=expires_on)
     tech.licenses.append(lic)
     if data.trade not in (tech.trades or []):
         tech.trades = sorted(set((tech.trades or []) + [data.trade]))
@@ -428,8 +430,9 @@ def update_license(tech_id: int, license_id: int, data: LicenseIn,
     lic = get_license(db, tech, license_id)
     code, number = normalize_license(data.trade, data.license_type, data.number, data.expires_on)
     unique_number(db, number, exclude_id=lic.id)
+    expires_on = dbpr.vet(db, data.trade, code, number, data.expires_on)
     before = describe(lic)
-    lic.trade, lic.license_type, lic.number, lic.expires_on = data.trade, code, number, data.expires_on
+    lic.trade, lic.license_type, lic.number, lic.expires_on = data.trade, code, number, expires_on
     if describe(lic) == before:
         return tech_response(db, tech)  # nothing changed: keep the verification
     lic.verified_at, lic.verified_by = None, None
@@ -455,6 +458,11 @@ def verify_license(tech_id: int, license_id: int, data: VerifyIn,
         normalize_license(lic.trade, lic.license_type, lic.number, lic.expires_on)
     except HTTPException as exc:
         raise HTTPException(status_code=422, detail=f"Edit this license first: {exc.detail}")
+    # The state's record is checked again here: the mirror may have moved on since it was entered.
+    if dbpr.usable(db):
+        reason = dbpr.problem(lic.trade, lic.license_type, lic.number, dbpr.find(db, lic.number))
+        if reason:
+            raise HTTPException(status_code=422, detail=reason)
     lic.verified_at, lic.verified_by = utcnow(), user.name
     audit(db, user, "license_verified", tech, f"Verified {describe(lic)} on DBPR.")
     db.commit()

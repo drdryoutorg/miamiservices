@@ -114,7 +114,9 @@ def normalize_license(trade: str, license_type: str, number: str, expires_on: da
             detail=f"{trade_label(trade)} licenses must be one of: " + ", ".join(f"{c} ({n})" for c, n in types.items()) + ".",
         )
     num = re.sub(r"[\s-]", "", (number or "").upper())
-    if not re.fullmatch(rf"{code}\d{{5,8}}", num):
+    # Nearly all are the class code and its digits, but the state's own list carries a few
+    # hundred with a letter in between (CACA15797, ECA000265), and those are live licenses.
+    if not re.fullmatch(rf"{code}[A-Z]?\d{{5,8}}", num):
         raise HTTPException(
             status_code=422,
             detail=f"Class {code} license numbers look like {code}1234567: {code} followed by its digits. Copy it exactly from DBPR.",

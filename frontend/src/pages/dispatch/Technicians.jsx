@@ -92,6 +92,19 @@ function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy }) {
   );
 }
 
+// Says whether licence numbers are being checked against Florida's own data. When the mirror is
+// missing or has gone stale the dispatcher needs to know the net is down, not guess.
+function DbprNote({ dbpr }) {
+  if (!dbpr.on) {
+    return <span className="ml-2 font-medium text-st-arrived">
+      · Automatic DBPR check is off — licences are checked by hand only
+    </span>;
+  }
+  const when = dbpr.checked_at ? new Date(dbpr.checked_at).toLocaleDateString("en-US",
+    { timeZone: "America/New_York", month: "short", day: "numeric" }) : null;
+  return <span className="ml-2">· Checked against {dbpr.licenses.toLocaleString()} Florida licences{when ? `, ${when}` : ""}</span>;
+}
+
 function VerifyPanel({ lic, tech, dbprUrl, busy, onCancel, onConfirm }) {
   const [checked, setChecked] = useState(false);
   return (
@@ -346,7 +359,10 @@ export default function Technicians({ onAuthError, user }) {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Technicians</h1>
-          <p className="mt-0.5 text-[15px] text-muted">{data ? `${all.filter((t) => t.active).length} active` : "Loading…"}</p>
+          <p className="mt-0.5 text-[15px] text-muted">
+            {data ? `${all.filter((t) => t.active).length} active` : "Loading…"}
+            {data?.dbpr && <DbprNote dbpr={data.dbpr} />}
+          </p>
         </div>
         <Button onClick={() => setAdding(true)}><Plus size={18} /> Add technician</Button>
       </div>
