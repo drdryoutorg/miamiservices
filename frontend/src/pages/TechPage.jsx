@@ -4,6 +4,7 @@ import { Avatar, Button, ErrorNote, LangToggle, LinkButton, Modal, Spinner, Stat
 import { Phone, Pin, TradeIcon } from "../components/icons";
 import { useLang } from "../lib/i18n";
 import { isIOS, prettyPhone, timeOf } from "../lib/format";
+import { store } from "../lib/storage";
 
 const NEXT_STYLE = { en_route: "tide", arrived: "dark", done: "primary" };
 
@@ -16,12 +17,62 @@ export default function TechPage({ token }) {
   const [actionError, setActionError] = useState("");
   const seen = useRef(new Set());
   const [fresh, setFresh] = useState(new Set());
+  const [alertsOn, setAlertsOn] = useState(store.get("mr-tech-alerts") === "on");
+  const [arrived, setArrived] = useState([]); // new jobs not yet acknowledged
+  const audio = useRef(null);
+  const alertsRef = useRef(alertsOn);
+  alertsRef.current = alertsOn;
+
+  // Browsers only allow sound after a tap, so the first tap on the page unlocks it.
+  const unlockSound = () => {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!audio.current && Ctx) audio.current = new Ctx();
+      audio.current?.resume?.();
+    } catch { /* no sound available */ }
+  };
+  const chime = () => {
+    const ctx = audio.current;
+    if (!ctx) return;
+    [0, 0.25, 0.5].forEach((offset, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = [880, 1175, 1568][i];
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + offset);
+      gain.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + offset + 0.22);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + offset);
+      osc.stop(ctx.currentTime + offset + 0.24);
+    });
+  };
+  const enableAlerts = () => {
+    unlockSound();
+    store.set("mr-tech-alerts", "on");
+    setAlertsOn(true);
+    chime();
+    navigator.vibrate?.(200);
+  };
+  useEffect(() => {
+    if (!alertsOn) return undefined;
+    const onTap = () => unlockSound();
+    window.addEventListener("pointerdown", onTap, { once: true });
+    return () => window.removeEventListener("pointerdown", onTap);
+  }, [alertsOn]);
 
   const load = useCallback(() => {
     api.getTechJobs(token)
       .then((d) => {
         const ids = d.jobs.map((j) => j.id);
-        if (seen.current.size) setFresh(new Set(ids.filter((id) => !seen.current.has(id))));
+        if (seen.current.size) {
+          const newOnes = d.jobs.filter((j) => !seen.current.has(j.id) && j.status !== "done");
+          setFresh(new Set(newOnes.map((j) => j.id)));
+          if (newOnes.length) {
+            setArrived((prev) => [...prev, ...newOnes.map((j) => j.code)]);
+            if (alertsRef.current) chime();
+            navigator.vibrate?.([300, 150, 300, 150, 300]);
+          }
+        }
         ids.forEach((id) => seen.current.add(id));
         if (!seen.current.size) seen.current.add(-1);
         setData(d);
@@ -32,13 +83,15 @@ export default function TechPage({ token }) {
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 20000);
+    const timer = setInterval(load, 15000);
     const onVisible = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [load]);
 
-  useEffect(() => { document.title = `${t("your_jobs")} | Miami Rescue 24/7`; }, [lang]); // eslint-disable-line
+  useEffect(() => {
+    document.title = arrived.length ? `(${arrived.length}) ${t("your_jobs")}` : `${t("your_jobs")} | Miami Rescue 24/7`;
+  }, [lang, arrived]); // eslint-disable-line
 
   async function advance(job) {
     setBusy(job.id);
@@ -83,6 +136,21 @@ export default function TechPage({ token }) {
             {error !== "link_inactive" && <Button className="mt-4" variant="outline" onClick={load}>{t("retry")}</Button>}
           </div>
         )}
+        {!!arrived.length && (
+          <div role="alert" className="flex items-center gap-3 rounded-2xl bg-flare px-4 py-3 text-white">
+            <p className="flex-1 text-lg font-bold">
+              {arrived.length === 1 ? t("new_job", { code: arrived[0] }) : t("new_jobs", { n: arrived.length })}
+            </p>
+            <button onClick={() => setArrived([])} className="h-11 rounded-lg bg-white/20 px-4 font-semibold">{t("got_it")}</button>
+          </div>
+        )}
+        {data && !alertsOn && (
+          <div className="rounded-2xl border border-line bg-surface p-4">
+            <Button size="lg" variant="tide" className="w-full" onClick={enableAlerts}>{t("alerts_off")}</Button>
+            <p className="mt-2 text-sm text-muted">{t("alerts_hint")}</p>
+          </div>
+        )}
+        {data && alertsOn && <p className="text-center text-sm text-muted">{t("alerts_on")}</p>}
         <ErrorNote>{actionError}</ErrorNote>
 
         {data && !open.length && (

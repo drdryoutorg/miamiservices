@@ -1,8 +1,8 @@
 {
- "ran_at": "2026-10-28T23:16:23.133Z",
- "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox. The US Census lookup was answered by scripts/fake-census.py (census.gov isn't reachable from the sandbox).",
+ "ran_at": "2026-10-28T23:54:08.111Z",
+ "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py (census.gov isn't reachable from the sandbox).",
  "summary": {
-  "pass": 82,
+  "pass": 85,
   "fail": 0,
   "skip": 0
  },
@@ -10,37 +10,37 @@
   {
    "id": "P1",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "P2",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "P3",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "P4",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "P5",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "P6",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "P7",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "P8",
@@ -50,22 +50,37 @@
   {
    "id": "P9",
    "status": "pass",
-   "got": "Saved as +13055550142"
+   "got": "Saved as +13052104417"
   },
   {
    "id": "P10",
    "status": "pass",
-   "got": "Saved as +13055550142"
+   "got": "Saved as +13052104417"
   },
   {
    "id": "P11",
    "status": "pass",
-   "got": "Saved as +13055550142"
+   "got": "Saved as +13052104417"
   },
   {
    "id": "P12",
    "status": "pass",
-   "got": "Saved as +13055550142"
+   "got": "Saved as +13052104417"
+  },
+  {
+   "id": "P13",
+   "status": "pass",
+   "got": "Form refuses it. Server refusal: backend test test_placeholder_and_undialable_numbers_refused (this run allows test numbers)"
+  },
+  {
+   "id": "P14",
+   "status": "pass",
+   "got": "Form refuses it. Server refusal: backend test test_placeholder_and_undialable_numbers_refused (this run allows test numbers)"
+  },
+  {
+   "id": "P15",
+   "status": "pass",
+   "got": "Form refuses it. Server refusal: backend test test_placeholder_and_undialable_numbers_refused (this run allows test numbers)"
   },
   {
    "id": "S1",
@@ -280,12 +295,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC8913055 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC3188656 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC1186150"
+   "got": "Saved as EC1526483"
   },
   {
    "id": "LC7",
@@ -300,12 +315,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC5099761 expired on 2026-10-25."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC5405924 expired on 2026-10-25."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC6747039 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC7581265 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -360,12 +375,12 @@
   {
    "id": "AS2",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "AS3",
    "status": "pass",
-   "got": "Refused: Enter a US phone number, for example 305 555 0100."
+   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
   },
   {
    "id": "AS4",
@@ -419,8 +434,8 @@
   }
  ],
  "pytest": {
-  "total": 70,
-  "passed": 70,
+  "total": 75,
+  "passed": 75,
   "tests": [
    {
     "file": "test_licenses",
@@ -715,6 +730,31 @@
    {
     "file": "test_strict_inputs",
     "name": "test_blank_name_refused_by_server",
+    "status": "pass"
+   },
+   {
+    "file": "test_strict_inputs",
+    "name": "test_placeholder_and_undialable_numbers_refused[305 555 0100]",
+    "status": "pass"
+   },
+   {
+    "file": "test_strict_inputs",
+    "name": "test_placeholder_and_undialable_numbers_refused[305-555-0142]",
+    "status": "pass"
+   },
+   {
+    "file": "test_strict_inputs",
+    "name": "test_placeholder_and_undialable_numbers_refused[(786) 555-1212]",
+    "status": "pass"
+   },
+   {
+    "file": "test_strict_inputs",
+    "name": "test_placeholder_and_undialable_numbers_refused[305 911 4567]",
+    "status": "pass"
+   },
+   {
+    "file": "test_strict_inputs",
+    "name": "test_test_switch_only_opens_the_fictional_range",
     "status": "pass"
    },
    {

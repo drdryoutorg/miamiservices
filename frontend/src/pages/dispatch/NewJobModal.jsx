@@ -9,7 +9,7 @@ export function JobFields({ form, setForm, services, hideNotes = false }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Customer name">{(p) => <input {...p} className="field" value={form.name} onChange={set("name")} />}</Field>
-      <Field label="Phone">{(p) => <input {...p} className="field" type="tel" value={form.phone} onChange={set("phone")} placeholder="305 555 0100" />}</Field>
+      <Field label="Phone">{(p) => <input {...p} className="field" type="tel" value={form.phone} onChange={set("phone")} placeholder="305 234 5678" />}</Field>
       <Field label="Street address" className="sm:col-span-2">{(p) => <input {...p} className="field" value={form.street} onChange={set("street")} placeholder="123 SW 8th St" />}</Field>
       <Field label="Apartment or unit">{(p) => <input {...p} className="field" value={form.unit} onChange={set("unit")} placeholder="Optional" />}</Field>
       <Field label="ZIP code" hint="Checked against the service area and the address database.">{(p) => <input {...p} className="field" inputMode="numeric" value={form.zip_code} onChange={set("zip_code")} placeholder="33130" />}</Field>

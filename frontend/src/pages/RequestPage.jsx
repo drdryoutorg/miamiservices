@@ -158,7 +158,7 @@ export default function RequestPage() {
                   {(p) => <input {...p} className="field" autoComplete="name" value={form.name} onChange={set("name")} maxLength={120} />}
                 </Field>
                 <Field label={t("phone")} hint={t("phone_hint")} error={errors.phone}>
-                  {(p) => <input {...p} className="field" type="tel" inputMode="tel" autoComplete="tel" placeholder="305 555 0100" value={form.phone} onChange={set("phone")} maxLength={30} />}
+                  {(p) => <input {...p} className="field" type="tel" inputMode="tel" autoComplete="tel" placeholder="305 234 5678" value={form.phone} onChange={set("phone")} maxLength={30} />}
                 </Field>
                 <Field label={t("street")} error={errors.street}>
                   {(p) => <input {...p} className="field" autoComplete="address-line1" placeholder={t("street_ph")} value={form.street} onChange={set("street")} maxLength={200} />}

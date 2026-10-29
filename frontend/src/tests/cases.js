@@ -66,21 +66,35 @@ export const CASES = [
     ["abc", "Letters"],
   ].map(([phone, name], i) => ({
     id: `P${i + 1}`, section: "Request form: phone", name: `${name}: ${phone}`,
-    expect: "Refused: \u201cEnter a US phone number\u2026\u201d (form and server)",
+    expect: "Refused: \u201cEnter a real US phone number\u2026\u201d (form and server)",
     run: formAndServer("phone", phone, /US phone number|^422/, (v) => !usPhoneOk(v)),
   })),
   ...[
-    ["305-555-0142", "Dashes"], ["(305) 555-0142", "Brackets"], ["1 305 555 0142", "Leading 1"], ["+1 305 555 0142", "+1"],
+    ["305-210-4417", "Dashes"], ["(305) 210-4417", "Brackets"], ["1 305 210 4417", "Leading 1"], ["+1 305 210 4417", "+1"],
   ].map(([phone, name], i) => ({
     id: `P${i + 9}`, section: "Request form: phone", name: `${name}: ${phone}`,
-    expect: "Accepted and saved as +13055550142",
+    expect: "Accepted and saved as +13052104417",
     run: async (t) => {
       t.ok(usPhoneOk(phone), "The form refuses it");
       const name2 = t.unique("Phone ");
       await t.accepts(t.api.createRequest(req({ name: name2, phone })));
       const job = await findJob(t, name2);
-      t.ok(job.customer_phone === "+13055550142", `Saved as ${job.customer_phone}`);
+      t.ok(job.customer_phone === "+13052104417", `Saved as ${job.customer_phone}`);
       return `Saved as ${job.customer_phone}`;
+    },
+  })),
+
+  ...[
+    ["305 555 0100", "Placeholder number (the one in your screenshot)"],
+    ["(786) 555-1212", "555 directory number"],
+    ["305 911 4567", "911 as the exchange"],
+  ].map(([phone, name], i) => ({
+    id: `P${i + 13}`, section: "Request form: phone", name: `${name}: ${phone}`,
+    expect: "Refused: \u201cEnter a real US phone number\u2026\u201d",
+    run: async (t) => {
+      t.ok(!usPhoneOk(phone), `The form would let "${phone}" through`);
+      const r = await t.realPhoneRules(() => t.rejects(t.api.createRequest(req({ name: t.unique("Fake "), phone })), /real US phone number/));
+      return r ?? "Form refuses it. Server refusal: backend test test_placeholder_and_undialable_numbers_refused (this run allows test numbers)";
     },
   })),
 

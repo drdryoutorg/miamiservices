@@ -4,6 +4,7 @@ import { Avatar, Button, ErrorNote, Field, Modal, Spinner } from "../../componen
 import { Camera, Chat, Copy, Lock, Plus, Refresh, TradeIcon } from "../../components/icons";
 import { LICENSED_TRADES, TRADES, copyText, dateTimeOf, prettyPhone, todayMiami, tradeLabel } from "../../lib/format";
 import { href, navigate } from "../../lib/router";
+import { openWhatsApp, whatsappWebUrl } from "../../lib/whatsapp";
 
 function TradePicker({ value, onChange }) {
   return (
@@ -195,7 +196,7 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
             ) : (
               <li key={l.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${l.expired || !l.verified ? "border-danger/30 bg-danger/5" : "border-line bg-surface"}`}>
                 <TradeIcon trade={l.trade} size={20} className="text-tide" />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[13rem] flex-1">
                   <p className="font-semibold">{tradeLabel(l.trade)} <span className="font-normal text-muted">{l.license_type}: {licenseTypes[l.trade]?.[l.license_type]}</span></p>
                   <p className={`text-sm ${l.expired ? "font-semibold text-danger" : l.expires_soon ? "font-semibold text-st-arrived" : "text-muted"}`}>
                     {l.number}, {l.expired ? "expired" : "expires"} {l.expires_on}{l.expires_soon && !l.expired ? " (renew soon)" : ""}
@@ -208,12 +209,14 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
                     </p>
                   )}
                 </div>
-                {canVerify && !l.verified && !l.expired && verifying !== l.id && (
-                  <Button size="sm" variant="dark" onClick={() => setVerifying(l.id)}>Verify</Button>
-                )}
-                <Button size="sm" variant="ghost" onClick={() => setLicEdit(l.id)}>Edit</Button>
-                <Button size="sm" variant="ghost" className="text-danger" disabled={busy === `del-${l.id}`}
-                  onClick={() => act(`del-${l.id}`, () => api.deleteLicense(t.id, l.id))}>Remove</Button>
+                <div className="ml-auto flex shrink-0 gap-1">
+                  {canVerify && !l.verified && !l.expired && verifying !== l.id && (
+                    <Button size="sm" variant="dark" onClick={() => setVerifying(l.id)}>Verify</Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => setLicEdit(l.id)}>Edit</Button>
+                  <Button size="sm" variant="ghost" className="text-danger" disabled={busy === `del-${l.id}`}
+                    onClick={() => act(`del-${l.id}`, () => api.deleteLicense(t.id, l.id))}>Remove</Button>
+                </div>
                 {verifying === l.id && (
                   <VerifyPanel lic={l} tech={t} dbprUrl={dbprUrl} busy={busy === `ver-${l.id}`} onCancel={() => setVerifying(null)}
                     onConfirm={async () => { if (await act(`ver-${l.id}`, () => api.verifyLicense(t.id, l.id))) setVerifying(null); }} />
@@ -228,8 +231,8 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
           <h3 className="mb-2 font-cond text-xl font-bold">Technician link</h3>
           <p className="mb-2 text-sm text-muted">Private link to their jobs. No app or password: anyone with the link sees this technician's jobs, so only send it to them.</p>
           <p className="break-all rounded-lg bg-ink/5 px-3 py-2 font-mono text-sm">{t.link}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button size="sm" variant="tide" onClick={() => window.open(`https://wa.me/${t.phone.replace(/\D/g, "")}?text=${encodeURIComponent(linkMsg)}`, "_blank", "noopener")}>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="tide" onClick={() => openWhatsApp(t.phone, linkMsg)}>
               <Chat size={16} /> Send by WhatsApp
             </Button>
             <Button size="sm" variant="outline" onClick={async () => { if (await copyText(t.link)) { setCopied(true); setTimeout(() => setCopied(false), 1800); } }}>
@@ -240,6 +243,9 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
               <Refresh size={16} /> New link (old one stops working)
             </Button>
           </div>
+          <a href={whatsappWebUrl(t.phone, linkMsg)} target="_blank" rel="noopener" className="mt-1 inline-block text-sm text-tide underline">
+            No WhatsApp app on this computer? Use WhatsApp Web
+          </a>
         </div>
 
         <div>
@@ -281,7 +287,7 @@ function NewTech({ onClose, onCreated }) {
         try { onCreated(await api.createTechnician(f)); } catch (err) { setError(err.message); } finally { setBusy(false); }
       }}>
         <Field label="Name">{(p) => <input {...p} className="field" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
-        <Field label="Mobile (WhatsApp)">{(p) => <input {...p} className="field" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="305 555 0100" />}</Field>
+        <Field label="Mobile (WhatsApp)">{(p) => <input {...p} className="field" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="305 234 5678" />}</Field>
         <div><p className="mb-1.5 text-[15px] font-semibold">Trades</p><TradePicker value={f.trades} onChange={(trades) => setF({ ...f, trades })} /></div>
         <p className="text-sm text-muted">Add licenses and a photo on the next screen.</p>
         <ErrorNote>{error}</ErrorNote>
@@ -311,7 +317,7 @@ export default function Technicians({ onAuthError, user }) {
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="font-cond text-3xl font-bold">Technicians</h1>
-        <Button onClick={() => setAdding(true)}><Plus size={18} /> Add technician</Button>
+        <Button onClick={() => setAdding(true)} className="shrink-0"><Plus size={18} /> <span className="sm:hidden">Add</span><span className="hidden sm:inline">Add technician</span></Button>
       </div>
       <ErrorNote>{error}</ErrorNote>
       {!data && !error && <div className="py-10 text-center text-muted"><Spinner /></div>}

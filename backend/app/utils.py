@@ -4,11 +4,13 @@ from fastapi import HTTPException
 
 from .config import settings
 
-US_PHONE_ERROR = "Enter a US phone number, for example 305 555 0100."
+US_PHONE_ERROR = "Enter a real US phone number, for example 305 234 5678."
 
-# Shape of a real US number: area code and exchange can't start with 0 or 1, and N11 codes
-# (211, 311, 411, 911...) are service numbers, not area codes.
-US_NUMBER = re.compile(r"\+1[2-9](?!11)\d{2}[2-9]\d{6}")
+# Shape of a real, dialable US number: area code and exchange can't start with 0 or 1; N11 codes
+# (211, 311, 411, 911...) are service numbers, not area codes or exchanges; the 555 exchange is
+# for directory and fictional numbers (555-0100 to 555-0199 are reserved for films and examples).
+US_NUMBER = re.compile(r"\+1[2-9](?!11)\d{2}(?!555|[2-9]11)[2-9]\d{6}")
+TEST_NUMBER = re.compile(r"\+1[2-9](?!11)\d{2}5550[1]\d{2}")  # 555-01xx, tests only
 
 
 def normalize_phone(raw: str, international: bool | None = None) -> str:
@@ -27,9 +29,9 @@ def normalize_phone(raw: str, international: bool | None = None) -> str:
     else:
         number = "+" + digits
     if number.startswith("+1"):
-        if not US_NUMBER.fullmatch(number):
-            raise HTTPException(status_code=422, detail=US_PHONE_ERROR)
-        return number
+        if US_NUMBER.fullmatch(number) or (settings.allow_test_phones and TEST_NUMBER.fullmatch(number)):
+            return number
+        raise HTTPException(status_code=422, detail=US_PHONE_ERROR)
     if not international:
         raise HTTPException(status_code=422, detail=US_PHONE_ERROR)
     if not 11 <= len(number) <= 16:

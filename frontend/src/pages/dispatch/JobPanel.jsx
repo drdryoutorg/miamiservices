@@ -4,6 +4,7 @@ import { Avatar, Button, ErrorNote, LinkButton, Modal, Spinner, StatusPill } fro
 import { Chat, Copy, Lock, Phone, Pin, TradeIcon } from "../../components/icons";
 import { STATUS, copyText, dateTimeOf, prettyPhone, timeOf, tradeLabel } from "../../lib/format";
 import { href, navigate } from "../../lib/router";
+import { openWhatsApp, whatsappWebUrl } from "../../lib/whatsapp";
 import { JobFields } from "./NewJobModal";
 
 const Section = ({ title, children, aside }) => (
@@ -85,8 +86,8 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
   const assign = (tech, allow = false) => act(`assign-${tech.id}`, () => api.assignJob(job.id, tech.id, allow)).then((ok) => ok && setConfirmTech(null));
   const setStatus = (status, reason) => act(`status-${status}`, () => api.setJobStatus(job.id, status, reason));
   const sendWhatsapp = (w) => {
-    window.open(w.link, "_blank", "noopener");
     act(`wa-${w.target}`, () => api.logWhatsapp(job.id, w.target));
+    openWhatsApp(w.to, w.text);
   };
   const copy = async (key, text) => {
     if (await copyText(text)) { setCopied(key); setTimeout(() => setCopied(""), 1800); }
@@ -225,6 +226,9 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
                       <Chat size={18} /> {w.label}
                     </Button>
                     <p className="mt-2 text-sm text-muted">{w.text}</p>
+                    <a href={whatsappWebUrl(w.to, w.text)} target="_blank" rel="noopener"
+                      onClick={() => act(`wa-${w.target}`, () => api.logWhatsapp(job.id, w.target))}
+                      className="mt-1 inline-block text-sm text-tide underline">No WhatsApp app on this computer? Use WhatsApp Web</a>
                   </div>
                 ))}
               </div>

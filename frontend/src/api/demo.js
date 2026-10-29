@@ -144,8 +144,10 @@ function normalizePhone(raw = "") {
   else if (digits.length === 10) n = `+1${digits}`;
   else if (digits.length === 11 && digits.startsWith("1")) n = `+${digits}`;
   else n = `+${digits}`;
-  // US numbers only, real shape (same rule as backend/app/utils.py)
-  if (!/^\+1[2-9](?!11)\d{2}[2-9]\d{6}$/.test(n)) fail(422, "Enter a US phone number, for example 305 555 0100.");
+  // Real, dialable US numbers only (same rule as backend/app/utils.py)
+  const real = /^\+1[2-9](?!11)\d{2}(?!555|[2-9]11)[2-9]\d{6}$/.test(n);
+  const fictional = /^\+1[2-9](?!11)\d{2}5550[1]\d{2}$/.test(n); // 555-01xx, tests only
+  if (!real && !(allowTestPhones && fictional)) fail(422, "Enter a real US phone number, for example 305 234 5678.");
   return n;
 }
 
@@ -364,6 +366,8 @@ function readImage(file) {
 }
 
 // Each call is a transaction: on error everything rolls back, like the real database.
+let allowTestPhones = false; // test runner only (like ALLOW_TEST_PHONES on the server)
+export const setDemoTestPhones = (on) => { allowTestPhones = on; };
 let delayMs = 120; // feel like a network call
 export const setDemoDelay = (ms) => { delayMs = ms; };
 const run = async (fn) => {

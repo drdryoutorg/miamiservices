@@ -50,8 +50,11 @@ who doesn't list that trade asks the dispatcher to confirm first.
    "Address not checked".
 5. **Dispatchers** can enter any address for a phone job; anything the lookup can't confirm or that is
    outside the area is flagged on the board, with an **I confirmed it with the customer** button.
-6. **Phone numbers** must be real US numbers (+1, valid area code), for customers, technicians and phone
-   jobs alike. Set `ALLOW_INTERNATIONAL_PHONES=true` to accept foreign numbers.
+6. **Phone numbers** must be real, dialable US numbers for customers, technicians and phone jobs alike:
+   +1, a valid area code and exchange, no N11 codes (911…), and no 555 numbers (555-0100 to 555-0199
+   are the fictional numbers used in films and examples). Set `ALLOW_INTERNATIONAL_PHONES=true` to accept
+   foreign numbers. The test suites set `ALLOW_TEST_PHONES=true` so they can use fictional 555-01xx
+   numbers and never message a real person: **never set it on a real server.**
 7. **Coordinates:** verified addresses store latitude/longitude, ready for the map and GPS phase.
 
 ## How it's built
@@ -231,6 +234,13 @@ WAL archiving would close that to seconds; it is worth adding when the platform 
 - New requests play a sound on the dispatch board and show in the browser tab title. Keep the
   board open in a tab at night, and click the page once after opening it so the browser allows sound.
 - A New request that has waited 10 minutes or more is flagged in orange.
+- On a phone, the board shows one status at a time, with tabs (New, Assigned, …) and their counts.
+- **Technicians are alerted to new jobs** in two ways. While their page is open (after they tap
+  **Turn on new-job alerts** once), it beeps, vibrates and shows a banner within 15 seconds of the
+  assignment. When the page is closed, the WhatsApp message is the alert: tap **Send job to …** in
+  manual mode, or it goes automatically once Twilio is on.
+- The WhatsApp buttons open the WhatsApp **app** with the message ready. On a computer without the app,
+  use the **WhatsApp Web** link under the button.
 - Phone calls can be entered with **New phone job**.
 - If a technician's link is shared by mistake, open the technician and press **New link**. The old one
   stops working immediately.

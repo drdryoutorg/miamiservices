@@ -9,7 +9,9 @@ export function usPhoneOk(raw, international = false) {
   else if (d.length === 10) n = `1${d}`;
   else if (d.length === 11 && d.startsWith("1")) n = d;
   else n = d;
-  if (n.startsWith("1")) return /^1[2-9](?!11)\d{2}[2-9]\d{6}$/.test(n);
+  // Real, dialable US number: no 0/1 at the start of the area code or exchange, no N11 codes,
+  // and no 555 exchange (555-0100 to 555-0199 are fictional numbers used in films and examples).
+  if (n.startsWith("1")) return /^1[2-9](?!11)\d{2}(?!555|[2-9]11)[2-9]\d{6}$/.test(n);
   return international && n.length >= 10 && n.length <= 15;
 }
 

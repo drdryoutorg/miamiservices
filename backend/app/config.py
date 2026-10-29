@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     address_strict: bool = True
     # Phone numbers must be US (+1) unless this is turned on.
     allow_international_phones: bool = False
+    # 555-01xx numbers are fictional (reserved for films and examples), so they're refused like
+    # every other 555 number. Test suites turn this on so they can use them without ever
+    # messaging a real person. NEVER turn it on in production.
+    allow_test_phones: bool = False
 
     company_name: str = "Miami Rescue 24/7"
     company_phone: str = ""  # shown on the tracking page, e.g. +13055550100

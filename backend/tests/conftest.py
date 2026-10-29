@@ -9,6 +9,7 @@ if not _db_name.endswith("_test"):
     raise SystemExit(f"Refusing to run tests against database '{_db_name}': use a database whose name ends in _test.")
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp()
 os.environ["WHATSAPP_MODE"] = "manual"
+os.environ["ALLOW_TEST_PHONES"] = "true"  # tests use fictional 555-01xx numbers only
 os.environ["PUBLIC_BASE_URL"] = "https://request.example.com"
 os.environ["STAFF_BASE_URL"] = "https://app.example.com"
 

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../index.css";
-import { demoApi, resetDemo, setDemoDelay } from "../api/demo";
+import { demoApi, resetDemo, setDemoDelay, setDemoTestPhones } from "../api/demo";
 import { Wordmark } from "../components/ui";
 import { CASES } from "./cases";
 import { runCases } from "./harness";
@@ -59,11 +59,16 @@ function App() {
     setRunning(true);
     setLive({});
     setDemoDelay(0);
+    setDemoTestPhones(true); // cases use fictional 555-01xx numbers, like the server's test switch
     resetDemo();
     await demoApi.login(...DEMO_LOGIN);
     const ctx = {
       env: "demo",
       api: demoApi,
+      realPhoneRules: async (fn) => {
+        setDemoTestPhones(false);
+        try { return await fn(); } finally { setDemoTestPhones(true); }
+      },
       anonymous: async (fn) => {
         await demoApi.logout();
         try { return await fn(); } finally { await demoApi.login(...DEMO_LOGIN); }
@@ -71,6 +76,7 @@ function App() {
     };
     await runCases(CASES, ctx, (r) => setLive((prev) => ({ ...prev, [r.id]: r })));
     resetDemo();
+    setDemoTestPhones(false);
     setDemoDelay(120);
     setRunning(false);
   }

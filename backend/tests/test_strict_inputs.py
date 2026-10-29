@@ -22,7 +22,7 @@ def send(client, **over):
 ])
 def test_non_us_or_fake_phones_refused(client, phone):
     r = send(client, phone=phone)
-    assert r.status_code == 422 and "US phone number" in r.json()["detail"]
+    assert r.status_code == 422 and "real US phone number" in r.json()["detail"]
 
 
 @pytest.mark.parametrize("phone", ["305-555-0142", "(305) 555-0142", "+1 305 555 0142", "1 786 555 0101"])
@@ -88,3 +88,19 @@ def test_password_reset_logs_out_existing_sessions(staff):
 def test_blank_name_refused_by_server(client):
     """The form blocks it, but the server must too (found by the shared test runner, case F2)."""
     assert send(client, name="   ").status_code == 422
+
+
+@pytest.mark.parametrize("phone", ["305 555 0100", "305-555-0142", "(786) 555-1212", "305 911 4567"])
+def test_placeholder_and_undialable_numbers_refused(client, monkeypatch, phone):
+    """With the test switch off (as in production), 555 numbers and N11 exchanges are refused."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "allow_test_phones", False)
+    r = send(client, phone=phone)
+    assert r.status_code == 422 and "real US phone number" in r.json()["detail"]
+
+
+def test_test_switch_only_opens_the_fictional_range(client, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "allow_test_phones", True)
+    assert send(client, phone="305 555 0142").status_code == 201      # 555-01xx: fictional, allowed in tests
+    assert send(client, phone="305 555 1212").status_code == 422      # other 555 numbers: still refused

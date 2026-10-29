@@ -67,7 +67,21 @@ function JobCard({ job, now, onOpen, isNew }) {
   );
 }
 
+// True on phone-width screens; follows rotation and window resizing.
+function useIsPhone() {
+  const query = "(max-width: 767px)";
+  const [isPhone, setIsPhone] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const update = () => setIsPhone(mq.matches);
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return isPhone;
+}
+
 export default function Board({ onAuthError }) {
+  const isPhone = useIsPhone();
   const [jobs, setJobs] = useState(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -77,6 +91,7 @@ export default function Board({ onAuthError }) {
   const [unseen, setUnseen] = useState(0);
   const [freshIds, setFreshIds] = useState(new Set());
   const [now, setNow] = useState(Date.now());
+  const [phoneTab, setPhoneTab] = useState("new"); // which status the phone layout shows
   const known = useRef(null);
   const soundRef = useRef(sound);
   soundRef.current = sound;
@@ -161,6 +176,34 @@ export default function Board({ onAuthError }) {
         <p className="px-4 pt-3 text-sm text-muted sm:px-6">{jobs.length} result{jobs.length === 1 ? "" : "s"} for “{query.trim()}”, including older jobs.</p>
       )}
 
+      {/* Phones: one status at a time, picked from the tabs */}
+      {isPhone ? (
+      <div>
+        <div className="flex gap-2 overflow-x-auto px-4 pb-2 pt-3" role="tablist" aria-label="Job status">
+          {STATUS_ORDER.map((status) => {
+            const c = STATUS_CLASSES[status];
+            const active = phoneTab === status;
+            return (
+              <button key={status} role="tab" aria-selected={active} onClick={() => setPhoneTab(status)}
+                className={`flex h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-[15px] font-semibold ${active ? "border-ink bg-ink text-paper" : "border-line bg-surface"}`}>
+                {STATUS[status].label}
+                <span className={`rounded-full px-1.5 text-sm ${active ? "bg-paper/20" : `${c.soft} ${c.text}`}`}>{columns[status].length}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="space-y-2 px-4 pb-24 pt-1" role="tabpanel">
+          {columns[phoneTab].map((j) => <JobCard key={j.id} job={j} now={now} onOpen={setOpenId} isNew={freshIds.has(j.id)} />)}
+          {jobs && !columns[phoneTab].length && (
+            <p className="rounded-xl border border-dashed border-line px-3 py-8 text-center text-muted">
+              {phoneTab === "new" ? "No requests waiting." : phoneTab === "done" || phoneTab === "cancelled" ? "None in the last 2 days" : "None"}
+            </p>
+          )}
+        </div>
+      </div>
+
+      ) : (
+      /* Tablets and computers: all statuses side by side */
       <div className="overflow-x-auto">
         <div className="grid min-w-[1180px] grid-cols-6 gap-3 px-4 py-4 sm:px-6">
           {STATUS_ORDER.map((status) => {
@@ -185,6 +228,7 @@ export default function Board({ onAuthError }) {
           })}
         </div>
       </div>
+      )}
 
       <JobPanel jobId={openId} onClose={() => setOpenId(null)} onChanged={load} onAuthError={onAuthError} />
       <NewJobModal open={creating} onClose={() => setCreating(false)} onCreated={(job) => { setCreating(false); load(); setOpenId(job.id); }} />

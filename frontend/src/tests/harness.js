@@ -41,6 +41,9 @@ function makeT(ctx, caseId) {
     anonymous: (fn) => ctx.anonymous(fn),
     // Runs fn as the coordinator (non-owner) login. Server only.
     asCoordinator: (fn) => ctx.asCoordinator(fn),
+    // Runs fn with production phone rules (no fictional test numbers). Returns null where the
+    // environment can't switch them (the recorded server run allows test numbers).
+    realPhoneRules: (fn) => (ctx.realPhoneRules ? ctx.realPhoneRules(fn) : Promise.resolve(null)),
     // Server only: requests in this case come from one fixed address (for the rate limit).
     fixedIp: (ip) => ctx.setIp?.(ip),
   };
