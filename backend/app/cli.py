@@ -104,22 +104,31 @@ def main() -> None:
             for u in db.scalars(select(User).order_by(User.id)):
                 print(f"{u.id}\t{u.email}\t{u.name}\t{u.role}\t{'active' if u.is_active else 'disabled'}")
             return
+        exists = db.scalar(select(User).where(func.lower(User.email) == args.email.lower())) is not None
+    if args.cmd == "create-dispatcher" and exists:
+        sys.exit("A dispatcher with that email already exists.")
+    if args.cmd != "create-dispatcher" and not exists:
+        sys.exit("No dispatcher with that email.")
+
+    # Ask for the password with no database session open. Someone typing at a prompt can easily
+    # take longer than idle_in_transaction_session_timeout (10 min), and the dead connection then
+    # fails to roll back, burying the real message under a page of traceback.
+    new_password = ask_password() if args.cmd in ("create-dispatcher", "set-password") else None
+
+    with SessionLocal() as db:
         user = db.scalar(select(User).where(func.lower(User.email) == args.email.lower()))
         if args.cmd == "create-dispatcher":
-            if user:
-                sys.exit("A dispatcher with that email already exists.")
             role = "owner" if args.owner else "dispatcher"
-            db.add(User(name=args.name, email=args.email.lower(), role=role, password_hash=hash_password(ask_password())))
+            db.add(User(name=args.name, email=args.email.lower(), role=role,
+                        password_hash=hash_password(new_password)))
             db.commit()
             print(f"Created {role} {args.email}")
-        elif not user:
-            sys.exit("No dispatcher with that email.")
         elif args.cmd == "set-role":
             user.role = args.role
             db.commit()
             print(f"{user.email} is now {args.role}.")
         elif args.cmd == "set-password":
-            user.password_hash = hash_password(ask_password())
+            user.password_hash = hash_password(new_password)
             user.is_active = True
             db.commit()
             print("Password updated.")
