@@ -1,8 +1,8 @@
 {
- "ran_at": "2026-10-29T12:03:43.828Z",
- "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py (census.gov isn't reachable from the sandbox).",
+ "ran_at": "2026-10-29T14:13:09.768Z",
+ "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification.",
  "summary": {
-  "pass": 89,
+  "pass": 95,
   "fail": 0,
   "skip": 0
  },
@@ -295,32 +295,32 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC2705248 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC3857810 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC7445306"
+   "got": "Saved as EC5928318"
   },
   {
    "id": "LC7",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC7-2 has no Florida Electrical license on record."
+   "got": "Refused: Blocked: Tech LC7-2 has no Florida Electrical license on record (their own or a company's)."
   },
   {
    "id": "LC8",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC8-1 has no Florida Electrical license on record."
+   "got": "Refused: Blocked: Tech LC8-1 has no Florida Electrical license on record (their own or a company's)."
   },
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC3171448 expired on 2026-10-26."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC2923425 expired on 2026-10-26."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC6170130 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC2104334 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -360,7 +360,7 @@
   {
    "id": "LC18",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC18-1 has no Florida Plumbing license on record. Reassign the job first."
+   "got": "Refused: Blocked: Tech LC18-1 has no Florida Plumbing license on record (their own or a company's). Reassign the job first."
   },
   {
    "id": "LC19",
@@ -451,12 +451,102 @@
    "id": "DEL4",
    "status": "pass",
    "got": "Refused: Only the owner account can do this."
+  },
+  {
+   "id": "HY1",
+   "status": "pass",
+   "got": "Blocked while unverified; assigned once verified"
+  },
+  {
+   "id": "HY2",
+   "status": "pass",
+   "got": "Both assigned"
+  },
+  {
+   "id": "HY3",
+   "status": "pass",
+   "got": "Refused: CFC1751117 is already on file for Shama Construction. Add the technician to it instead."
+  },
+  {
+   "id": "HY4",
+   "status": "pass",
+   "got": "Refused: Tech HY4-1 is assigned to MR-1051 (Plumbing). This change would leave that job without a valid license. Reassign or close MR-1051 first."
+  },
+  {
+   "id": "HY5",
+   "status": "pass",
+   "got": "Refused: Blocked: Tech HY5-1 has no Florida Plumbing license on record (their own or a company's)."
+  },
+  {
+   "id": "HY6",
+   "status": "pass",
+   "got": "Saved CACA26073"
   }
  ],
  "pytest": {
-  "total": 89,
-  "passed": 89,
+  "total": 112,
+  "passed": 112,
   "tests": [
+   {
+    "file": "test_dbpr",
+    "name": "test_a_number_the_state_does_not_have_is_refused",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_real_number_in_the_wrong_class_is_refused",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_plumbing_number_entered_as_plumbing_is_accepted",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_licences_the_state_has_stopped_are_refused[EC99000001-Inactive]",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_licences_the_state_has_stopped_are_refused[EC99000002-suspended]",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_licences_the_state_has_stopped_are_refused[EC99000003-probation]",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_the_states_expiry_is_stored_not_the_typed_one",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_number_with_a_letter_after_the_class_is_accepted",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_nightly_recheck_unverifies_a_licence_the_state_has_suspended",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_with_no_mirror_licences_are_accepted_on_format_alone",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_a_stale_mirror_is_not_trusted",
+    "status": "pass"
+   },
+   {
+    "file": "test_dbpr",
+    "name": "test_parser_reads_the_states_layout",
+    "status": "pass"
+   },
    {
     "file": "test_deleting",
     "name": "test_owner_deletes_cancelled_job_with_password",
@@ -485,6 +575,61 @@
    {
     "file": "test_deleting",
     "name": "test_wrong_passwords_are_rate_limited",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_company_license_covers_a_technician_once_verified",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_one_company_license_covers_many_technicians",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_company_license_rules_match_own_license_rules",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_editing_a_company_license_unverifies_it_for_everyone_it_covers",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_cannot_pull_coverage_out_from_under_an_open_job",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_own_license_and_company_coverage_mix",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_journeyman_card_is_recorded_but_does_not_unlock_jobs",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_history_records_coverage_and_cards",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_deleting_a_technician_keeps_the_company_license",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_company_license_must_exist_on_dbpr",
+    "status": "pass"
+   },
+   {
+    "file": "test_hybrid",
+    "name": "test_nightly_recheck_unverifies_a_suspended_company_license",
     "status": "pass"
    },
    {

@@ -14,17 +14,19 @@ from ..config import settings
 from ..db import get_db
 from ..jobs import STATUS_LABELS, apply_status, log
 from ..licensing import assert_active_jobs_still_covered, check, normalize_license
-from ..models import ACTIVE_ASSIGNED, AuditLog, Job, License, Service, Technician, User, new_token, utcnow
+from ..models import (
+    ACTIVE_ASSIGNED, AuditLog, CompanyLicense, Job, JourneymanCard, License, Service, Technician, User, new_token, utcnow,
+)
 from .. import dbpr, push
 from ..notify import send_assignment_messages
 from ..routers.public import create_job, set_address
 from ..schemas import (
     PushEndpointIn, PushSubIn,
     AssignIn, JobUpdateIn, LicenseIn, NoteIn, StaffJobIn, StatusIn,
-    PasswordIn, TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
+    CardIn, CompanyLicenseIn, CoverageIn, PasswordIn, TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
 )
 from ..security import confirm_password, current_owner, current_user
-from ..serializers import job_detail, job_out, tech_out
+from ..serializers import company_license_out, job_detail, job_out, tech_out
 from ..trades import DBPR_LOOKUP_URL, LICENSE_TYPES, trade_label
 from ..utils import normalize_phone
 
@@ -289,8 +291,10 @@ def dispatcher_push_test(user: User = Depends(current_user)):
 def list_technicians(user: User = Depends(current_user), db: Session = Depends(get_db)):
     counts = active_counts(db)
     techs = db.scalars(select(Technician).order_by(Technician.active.desc(), Technician.name)).all()
+    states = dbpr.states_for(db, [lic.number for t in techs for lic in t.licenses]
+                             + [cl.number for t in techs for cl in t.company_licenses])
     return {
-        "technicians": [tech_out(t, counts.get(t.id, 0)) for t in techs],
+        "technicians": [tech_out(t, counts.get(t.id, 0), states) for t in techs],
         "license_types": LICENSE_TYPES,
         "dbpr_url": DBPR_LOOKUP_URL,
         "dbpr": dbpr.status(db),
@@ -326,7 +330,8 @@ def get_tech(db: Session, tech_id: int) -> Technician:
 
 def tech_response(db: Session, tech: Technician) -> dict:
     db.refresh(tech)
-    return tech_out(tech, active_counts(db).get(tech.id, 0))
+    states = dbpr.states_for(db, [lic.number for lic in tech.licenses] + [cl.number for cl in tech.company_licenses])
+    return tech_out(tech, active_counts(db).get(tech.id, 0), states)
 
 
 @router.post("/technicians", status_code=201)
@@ -505,3 +510,175 @@ def delete_technician(tech_id: int, data: PasswordIn, request: Request,
     if photo:
         (Path(settings.upload_dir) / photo).unlink(missing_ok=True)
     return {"ok": True}
+
+
+
+# ---------- Company licenses (technicians who work under a company's license) ----------
+
+def describe_company(cl: CompanyLicense) -> str:
+    return f"{cl.company_name}'s {trade_label(cl.trade)} {cl.license_type} {cl.number}, expires {cl.expires_on.isoformat()}"
+
+
+def get_company_license(db: Session, cl_id: int) -> CompanyLicense:
+    cl = db.get(CompanyLicense, cl_id)
+    if not cl:
+        raise HTTPException(status_code=404, detail="Company license not found.")
+    return cl
+
+
+def company_response(db: Session, cl: CompanyLicense) -> dict:
+    db.refresh(cl)
+    return company_license_out(cl, dbpr.find(db, cl.number), with_techs=True)
+
+
+def unique_company_number(db: Session, number: str, exclude_id: int | None = None) -> None:
+    other = db.scalar(select(CompanyLicense).where(CompanyLicense.number == number, CompanyLicense.id != (exclude_id or 0)))
+    if other:
+        raise HTTPException(status_code=409,
+                            detail=f"{number} is already on file for {other.company_name}. Add the technician to it instead.")
+
+
+def covered_techs_still_ok(db: Session, cl: CompanyLicense) -> None:
+    """A company license can't change in a way that leaves an open job without a valid license."""
+    for tech in list(cl.technicians):
+        assert_active_jobs_still_covered(db, tech)
+
+
+@router.get("/company-licenses")
+def list_company_licenses(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(CompanyLicense).order_by(CompanyLicense.company_name, CompanyLicense.trade)).all()
+    states = dbpr.states_for(db, [cl.number for cl in rows])
+    return {
+        "company_licenses": [company_license_out(cl, states.get(cl.number), with_techs=True) for cl in rows],
+        "license_types": LICENSE_TYPES,
+        "dbpr_url": DBPR_LOOKUP_URL,
+        "dbpr": dbpr.status(db),
+        "can_verify": user.role == "owner",
+    }
+
+
+@router.post("/company-licenses", status_code=201)
+def add_company_license(data: CompanyLicenseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    code, number = normalize_license(data.trade, data.license_type, data.number, data.expires_on)
+    unique_company_number(db, number)
+    expires_on = dbpr.vet(db, data.trade, code, number, data.expires_on)
+    cl = CompanyLicense(company_name=data.company_name.strip(), trade=data.trade, license_type=code,
+                        number=number, expires_on=expires_on)
+    db.add(cl)
+    db.flush()
+    audit(db, user, "company_license_added", None, f"Added {describe_company(cl)}. Not verified yet.")
+    db.commit()
+    return company_response(db, cl)
+
+
+@router.put("/company-licenses/{cl_id}")
+def update_company_license(cl_id: int, data: CompanyLicenseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Any change makes it unverified again, for every technician it covers."""
+    cl = get_company_license(db, cl_id)
+    code, number = normalize_license(data.trade, data.license_type, data.number, data.expires_on)
+    unique_company_number(db, number, exclude_id=cl.id)
+    expires_on = dbpr.vet(db, data.trade, code, number, data.expires_on)
+    before = describe_company(cl)
+    cl.company_name, cl.trade, cl.license_type, cl.number, cl.expires_on = (
+        data.company_name.strip(), data.trade, code, number, expires_on)
+    if describe_company(cl) == before:
+        return company_response(db, cl)
+    cl.verified_at, cl.verified_by = None, None
+    db.flush()
+    covered_techs_still_ok(db, cl)
+    audit(db, user, "company_license_changed", None, f"Changed {before} to {describe_company(cl)}. Needs verifying again.")
+    db.commit()
+    return company_response(db, cl)
+
+
+@router.post("/company-licenses/{cl_id}/verify")
+def verify_company_license(cl_id: int, data: VerifyIn, user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    """Owner only: the company license was checked on DBPR (active, the right company, same expiry)."""
+    if not data.confirmed:
+        raise HTTPException(status_code=422, detail="Tick the box to confirm you checked it on DBPR.")
+    cl = get_company_license(db, cl_id)
+    from ..licensing import today_local
+    if cl.expires_on < today_local():
+        raise HTTPException(status_code=409, detail="This license has expired. Update it with the renewed license from DBPR.")
+    if dbpr.usable(db):
+        reason = dbpr.problem(cl.trade, cl.license_type, cl.number, dbpr.find(db, cl.number))
+        if reason:
+            raise HTTPException(status_code=422, detail=reason)
+    cl.verified_at, cl.verified_by = utcnow(), user.name
+    audit(db, user, "company_license_verified", None, f"Verified {describe_company(cl)} on DBPR.")
+    db.commit()
+    return company_response(db, cl)
+
+
+@router.delete("/company-licenses/{cl_id}")
+def delete_company_license(cl_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    cl = get_company_license(db, cl_id)
+    text, techs = describe_company(cl), list(cl.technicians)
+    cl.technicians.clear()
+    db.flush()
+    for tech in techs:
+        assert_active_jobs_still_covered(db, tech)
+        audit(db, user, "coverage_removed", tech, f"No longer covered by {text} (company license removed).")
+    audit(db, user, "company_license_removed", None, f"Removed {text}.")
+    db.delete(cl)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/technicians/{tech_id}/coverage", status_code=201)
+def add_coverage(tech_id: int, data: CoverageIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """This technician works under that company license."""
+    tech = get_tech(db, tech_id)
+    cl = get_company_license(db, data.company_license_id)
+    if cl not in tech.company_licenses:
+        tech.company_licenses.append(cl)
+        if cl.trade not in (tech.trades or []):
+            tech.trades = sorted(set((tech.trades or []) + [cl.trade]))
+        audit(db, user, "coverage_added", tech, f"Covered by {describe_company(cl)}.")
+        db.commit()
+    return tech_response(db, tech)
+
+
+@router.delete("/technicians/{tech_id}/coverage/{cl_id}")
+def remove_coverage(tech_id: int, cl_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    cl = get_company_license(db, cl_id)
+    if cl in tech.company_licenses:
+        tech.company_licenses.remove(cl)
+        db.flush()
+        assert_active_jobs_still_covered(db, tech)
+        audit(db, user, "coverage_removed", tech, f"No longer covered by {describe_company(cl)}.")
+        db.commit()
+    return tech_response(db, tech)
+
+
+# ---------- Journeyman cards (recorded and tracked; they don't unlock jobs on their own) ----------
+
+@router.post("/technicians/{tech_id}/cards", status_code=201)
+def add_card(tech_id: int, data: CardIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from datetime import timedelta as _td
+    from ..licensing import today_local
+    tech = get_tech(db, tech_id)
+    if data.expires_on > today_local() + _td(days=1500):
+        raise HTTPException(status_code=422, detail="Use the expiry date printed on the card.")
+    number = data.number.strip().upper()
+    if any(c.number == number and c.trade == data.trade for c in tech.cards):
+        raise HTTPException(status_code=409, detail="That card is already on file for this technician.")
+    card = JourneymanCard(county=data.county.strip(), trade=data.trade, number=number, expires_on=data.expires_on)
+    tech.cards.append(card)
+    audit(db, user, "card_added", tech,
+          f"Added {card.county} {trade_label(card.trade)} journeyman card {card.number}, expires {card.expires_on.isoformat()}.")
+    db.commit()
+    return tech_response(db, tech)
+
+
+@router.delete("/technicians/{tech_id}/cards/{card_id}")
+def delete_card(tech_id: int, card_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    tech = get_tech(db, tech_id)
+    card = next((c for c in tech.cards if c.id == card_id), None)
+    if not card:
+        raise HTTPException(status_code=404, detail="Card not found.")
+    tech.cards.remove(card)
+    audit(db, user, "card_removed", tech, f"Removed {card.county} {trade_label(card.trade)} journeyman card {card.number}.")
+    db.commit()
+    return tech_response(db, tech)

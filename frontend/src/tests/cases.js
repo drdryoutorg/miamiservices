@@ -607,4 +607,77 @@ export const CASES = [
       return t.asCoordinator(() => t.rejects(t.api.deleteJob(job.id, t.coordinatorPassword), /403|Only the owner/));
     },
   },
+
+  // ---------------------------------------------------------------- Company licenses (hybrid model)
+  {
+    id: "HY1", section: "Company licenses", name: "Technician covered by a company's license (like Ernesto under Shama Construction)",
+    expect: "Blocked until the owner verifies the company license, then assignable",
+    run: async (t) => {
+      const cl = await t.accepts(t.api.addCompanyLicense({ company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number: `CFC${digits7()}`, expires_on: days(400) }));
+      const tech = await makeTech(t, ["plumbing"]);
+      await t.accepts(t.api.addCoverage(tech.id, cl.id));
+      const job = await phoneJob(t, "plumbing");
+      await t.rejects(t.api.assignJob(job.id, tech.id), /Shama Construction's Florida Plumbing license .* hasn't been verified/);
+      await t.accepts(t.api.verifyCompanyLicense(cl.id));
+      const d = await t.accepts(t.api.assignJob(job.id, tech.id));
+      t.ok(d.status === "assigned", `Status ${d.status}`);
+      return "Blocked while unverified; assigned once verified";
+    },
+  },
+  {
+    id: "HY2", section: "Company licenses", name: "One company license covering two technicians",
+    expect: "Both can take plumbing jobs (no \u201cone license, one person\u201d conflict)",
+    run: async (t) => {
+      const cl = await t.accepts(t.api.addCompanyLicense({ company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number: `CFC${digits7()}`, expires_on: days(400) }));
+      await t.accepts(t.api.verifyCompanyLicense(cl.id));
+      for (const name of ["A", "B"]) {
+        const tech = await makeTech(t, ["plumbing"]);
+        await t.accepts(t.api.addCoverage(tech.id, cl.id));
+        await t.accepts(t.api.assignJob((await phoneJob(t, "plumbing")).id, tech.id));
+      }
+      return "Both assigned";
+    },
+  },
+  {
+    id: "HY3", section: "Company licenses", name: "Same company license number entered twice",
+    expect: "Refused: \u201calready on file for\u2026 Add the technician to it instead\u201d",
+    run: async (t) => {
+      const number = `CFC${digits7()}`;
+      await t.accepts(t.api.addCompanyLicense({ company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number, expires_on: days(400) }));
+      return t.rejects(t.api.addCompanyLicense({ company_name: "Other Co", trade: "plumbing", license_type: "CFC", number, expires_on: days(400) }), /already on file/);
+    },
+  },
+  {
+    id: "HY4", section: "Company licenses", name: "Change the company license while a covered technician has an open job",
+    expect: "Refused, nothing changes",
+    run: async (t) => {
+      const number = `CFC${digits7()}`;
+      const cl = await t.accepts(t.api.addCompanyLicense({ company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number, expires_on: days(400) }));
+      await t.accepts(t.api.verifyCompanyLicense(cl.id));
+      const tech = await makeTech(t, ["plumbing"]);
+      await t.accepts(t.api.addCoverage(tech.id, cl.id));
+      await t.accepts(t.api.assignJob((await phoneJob(t, "plumbing")).id, tech.id));
+      await t.rejects(t.api.updateCompanyLicense(cl.id, { company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number, expires_on: days(700) }), /Reassign or close/);
+      return t.rejects(t.api.removeCoverage(tech.id, cl.id), /Reassign or close/);
+    },
+  },
+  {
+    id: "HY5", section: "Company licenses", name: "Journeyman card only, no license", expect: "Card saved, but the technician is still blocked",
+    run: async (t) => {
+      const tech = await makeTech(t, ["plumbing"]);
+      const out = await t.accepts(t.api.addCard(tech.id, { county: "Miami-Dade", trade: "plumbing", number: `JP-${digits7()}`, expires_on: days(300) }));
+      t.ok(out.cards.length === 1, "Card not saved");
+      return t.rejects(t.api.assignJob((await phoneJob(t, "plumbing")).id, tech.id), /no Florida Plumbing license on record \(their own or a company's\)/);
+    },
+  },
+  {
+    id: "HY6", section: "Company licenses", name: "A real license format with a letter in it (like CACA15797)", expect: "Accepted by the format check",
+    run: async (t) => {
+      const tech = await makeTech(t, ["hvac"]);
+      const number = `CACA${digits7().slice(0, 5)}`;
+      const out = await t.accepts(t.api.addLicense(tech.id, { trade: "hvac", license_type: "CAC", number, expires_on: days(300) }));
+      t.ok(out.licenses.some((l) => l.number === number), "Not saved");
+      return `Saved ${number}`;
+    },
+  },
 ];

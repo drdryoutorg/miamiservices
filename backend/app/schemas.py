@@ -141,3 +141,26 @@ class PushSubIn(BaseModel):
 
 class PushEndpointIn(BaseModel):
     endpoint: str = Field(max_length=1000)
+
+
+class CompanyLicenseIn(Trimmed):
+    """A Florida license held for a company that technicians work under."""
+
+    company_name: str = Field(min_length=2, max_length=200)
+    trade: Literal["hvac", "electrical", "plumbing"]
+    license_type: str = Field(min_length=1, max_length=80)
+    number: str = Field(min_length=3, max_length=60)
+    expires_on: date
+
+
+class CoverageIn(BaseModel):
+    company_license_id: int
+
+
+class CardIn(Trimmed):
+    """A county journeyman certificate."""
+
+    county: str = Field(default="Miami-Dade", min_length=2, max_length=60)
+    trade: Literal["hvac", "electrical", "plumbing"]
+    number: str = Field(min_length=3, max_length=40)
+    expires_on: date

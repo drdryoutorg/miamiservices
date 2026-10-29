@@ -47,26 +47,37 @@ def check(tech: Technician, trade: str, on: date | None = None) -> Eligibility:
         return Eligibility(False, True, False, f"{tech.name} is inactive.")
 
     if trade in LICENSED_TRADES:
-        matching = [lic for lic in tech.licenses if lic.trade == trade and lic.number.strip()]
-        current = [lic for lic in matching if lic.expires_on >= on]
-        valid = [lic for lic in current if lic.verified_at is not None]
+        # Two ways to be licensed for a trade: their own license, or a company license they work
+        # under. Either counts, as long as it is current and the owner has verified it.
+        own = [("own", lic) for lic in tech.licenses if lic.trade == trade and lic.number.strip()]
+        company = [("company", cl) for cl in tech.company_licenses if cl.trade == trade]
+        matching = own + company
+        current = [m for m in matching if m[1].expires_on >= on]
+        valid = [m for m in current if m[1].verified_at is not None]
+
+        def who(kind, lic):
+            return f"{lic.company_name}'s" if kind == "company" else f"{tech.name}'s"
+
         if valid:
-            lic = max(valid, key=lambda item: item.expires_on)
-            return Eligibility(True, False, False, f"Florida {label} license {lic.number}, verified, valid until {lic.expires_on.isoformat()}.")
+            kind, lic = max(valid, key=lambda m: m[1].expires_on)
+            via = f"covered by {lic.company_name}'s" if kind == "company" else "own"
+            return Eligibility(True, False, False,
+                               f"Florida {label} license {lic.number} ({via}), verified, valid until {lic.expires_on.isoformat()}.")
         if current:
-            lic = max(current, key=lambda item: item.expires_on)
+            kind, lic = max(current, key=lambda m: m[1].expires_on)
             return Eligibility(
                 False, True, False,
-                f"Blocked: {tech.name}'s Florida {label} license {lic.number} hasn't been verified on DBPR yet. "
+                f"Blocked: {who(kind, lic)} Florida {label} license {lic.number} hasn't been verified on DBPR yet. "
                 f"The owner must verify it first.",
             )
         if matching:
-            last = max(matching, key=lambda item: item.expires_on)
+            kind, last = max(matching, key=lambda m: m[1].expires_on)
             return Eligibility(
                 False, True, False,
-                f"Blocked: {tech.name}'s Florida {label} license {last.number} expired on {last.expires_on.isoformat()}.",
+                f"Blocked: {who(kind, last)} Florida {label} license {last.number} expired on {last.expires_on.isoformat()}.",
             )
-        return Eligibility(False, True, False, f"Blocked: {tech.name} has no Florida {label} license on record.")
+        return Eligibility(False, True, False,
+                           f"Blocked: {tech.name} has no Florida {label} license on record (their own or a company's).")
 
     if trade in (tech.trades or []):
         return Eligibility(True, False, False, f"{label} technician.")

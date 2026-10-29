@@ -16,10 +16,31 @@ def service_out(s: Service) -> dict:
     return {"code": s.code, "trade": s.trade, "name_en": s.name_en, "name_es": s.name_es}
 
 
-def license_out(lic: License) -> dict:
+STATUS_WORDS = {"C": "Current", "P": "Probation", "S": "Suspended", "A": "Active", "I": "Inactive"}
+
+
+def state_out(row) -> dict | None:
+    """What Florida's own record says about a license, for the owner to compare when verifying."""
+    if row is None:
+        return None
+    return {
+        "name": row.licensee_name,
+        "dba": row.dba_name or None,
+        "status": ", ".join(STATUS_WORDS.get(x, x) for x in (row.status_primary, row.status_secondary) if x),
+        "expires_on": row.expires_on.isoformat() if row.expires_on else None,
+    }
+
+
+def _timing(lic) -> dict:
+    days_left = (lic.expires_on - today_local()).days
+    return {"expired": days_left < 0, "expires_soon": 0 <= days_left <= 30}
+
+
+def license_out(lic: License, state=None) -> dict:
     today = today_local()
     days_left = (lic.expires_on - today).days
     return {
+        "state": state_out(state),
         "id": lic.id,
         "trade": lic.trade,
         "license_type": lic.license_type,
@@ -39,11 +60,38 @@ def tech_summary(t: Technician | None) -> dict | None:
     return {"id": t.id, "name": t.name, "phone": t.phone, "trades": t.trades or [], "photo_url": photo_url(t)}
 
 
-def tech_out(t: Technician, active_jobs: int = 0) -> dict:
+def company_license_out(cl, state=None, with_techs: bool = False) -> dict:
+    out = {
+        "id": cl.id,
+        "company_name": cl.company_name,
+        "trade": cl.trade,
+        "license_type": cl.license_type,
+        "number": cl.number,
+        "expires_on": cl.expires_on.isoformat(),
+        "verified": cl.verified_at is not None,
+        "verified_by": cl.verified_by,
+        "verified_at": iso(cl.verified_at),
+        "state": state_out(state),
+        **_timing(cl),
+    }
+    if with_techs:
+        out["technicians"] = [{"id": t.id, "name": t.name, "active": t.active} for t in cl.technicians]
+    return out
+
+
+def card_out(card) -> dict:
+    return {"id": card.id, "county": card.county, "trade": card.trade, "number": card.number,
+            "expires_on": card.expires_on.isoformat(), **_timing(card)}
+
+
+def tech_out(t: Technician, active_jobs: int = 0, states: dict | None = None) -> dict:
+    states = states or {}
     return {
         **tech_summary(t),
         "active": t.active,
-        "licenses": [license_out(lic) for lic in t.licenses],
+        "licenses": [license_out(lic, states.get(lic.number)) for lic in t.licenses],
+        "company_licenses": [company_license_out(cl, states.get(cl.number)) for cl in t.company_licenses],
+        "cards": [card_out(c) for c in t.cards],
         "link": tech_url(t.access_token),
         "active_jobs": active_jobs,
     }

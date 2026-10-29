@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import SessionLocal
-from .models import DbprLicense, DbprSync, License
+from .models import AuditLog, CompanyLicense, DbprLicense, DbprSync, License
 from .trades import LICENSE_TYPES, trade_label
 
 log = logging.getLogger("dbpr")
@@ -191,21 +191,34 @@ def vet(db: Session, trade: str, code: str, number: str, typed_expiry: date) -> 
     return row.expires_on or typed_expiry
 
 
+def states_for(db: Session, numbers) -> dict:
+    """The state's row for each of these license numbers that it has (for showing next to them)."""
+    numbers = {n.strip().upper() for n in numbers if n}
+    if not numbers:
+        return {}
+    return {r.number: r for r in db.scalars(select(DbprLicense).where(DbprLicense.number.in_(numbers)))}
+
+
 def recheck_all(db: Session) -> list[str]:
     """After a sync: drop the verification from every license the state no longer backs, so a
-    suspended or lapsed one stops counting without anyone having to notice."""
+    suspended or lapsed one stops counting without anyone having to notice. Covers technicians'
+    own licenses and the company licenses they work under. Each change goes in the audit trail."""
     if not usable(db):
         return []
     changed = []
-    for lic in db.scalars(select(License)).all():
+    own = [(lic, lic.technician_id, f"{lic.number}") for lic in db.scalars(select(License)).all()]
+    company = [(cl, None, f"{cl.company_name}'s {cl.number}") for cl in db.scalars(select(CompanyLicense)).all()]
+    for lic, tech_id, label in own + company:
         row = find(db, lic.number)
         reason = problem(lic.trade, lic.license_type, lic.number, row)
         if row is not None and row.expires_on and row.expires_on != lic.expires_on:
             lic.expires_on = row.expires_on
-            changed.append(f"{lic.number}: expiry corrected to {row.expires_on.isoformat()} from DBPR.")
+            changed.append(f"{label}: expiry corrected to {row.expires_on.isoformat()} from DBPR.")
         if reason and lic.verified_at is not None:
             lic.verified_at, lic.verified_by = None, None
-            changed.append(f"{lic.number}: no longer verified. {reason}")
+            line = f"{label}: no longer verified. {reason}"
+            changed.append(line)
+            db.add(AuditLog(actor="DBPR nightly check", action="license_unverified", technician_id=tech_id, detail=line))
     if changed:
         db.commit()
     return changed

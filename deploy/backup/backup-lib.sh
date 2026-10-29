@@ -8,7 +8,7 @@ STATE="$BACKUP_DIR/.state"
 PENDING="$BACKUP_DIR/.pending"              # encrypted copies waiting to go off-site
 
 # Every table a complete dump must carry. Add to this list when the schema gains a table.
-EXPECTED_TABLES="alembic_version users services technicians licenses jobs job_events audit_log push_subscriptions"
+EXPECTED_TABLES="alembic_version users services technicians licenses jobs job_events audit_log push_subscriptions company_licenses technician_coverage journeyman_cards"
 # The audit trail is never deleted by the app, so a restore with fewer rows than last time means data
 # went missing. (Jobs and technicians are not watched: the owner can delete cancelled jobs and
 # deactivated technicians, and every deletion is recorded in the audit trail.)

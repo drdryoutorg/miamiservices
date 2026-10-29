@@ -1,7 +1,7 @@
 import secrets
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -61,6 +61,13 @@ class Technician(Base):
     licenses: Mapped[list["License"]] = relationship(
         back_populates="technician", cascade="all, delete-orphan", order_by="License.id"
     )
+    # Company licenses this technician works under (e.g. "Shama Construction", CFC…).
+    company_licenses: Mapped[list["CompanyLicense"]] = relationship(
+        secondary="technician_coverage", back_populates="technicians", order_by="CompanyLicense.id"
+    )
+    cards: Mapped[list["JourneymanCard"]] = relationship(
+        back_populates="technician", cascade="all, delete-orphan", order_by="JourneymanCard.id"
+    )
 
 
 class License(Base):
@@ -78,6 +85,50 @@ class License(Base):
     verified_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     technician: Mapped[Technician] = relationship(back_populates="licenses")
+
+
+# Which technicians work under which company license. A company license can cover many people.
+technician_coverage = Table(
+    "technician_coverage",
+    Base.metadata,
+    Column("technician_id", ForeignKey("technicians.id", ondelete="CASCADE"), primary_key=True),
+    Column("company_license_id", ForeignKey("company_licenses.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class CompanyLicense(Base):
+    """A Florida license held for a company (by its qualifier) that technicians work under.
+    Entered and checked against DBPR once, then linked to every technician it covers."""
+
+    __tablename__ = "company_licenses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_name: Mapped[str] = mapped_column(String(200))
+    trade: Mapped[str] = mapped_column(String(20))
+    license_type: Mapped[str] = mapped_column(String(80))
+    number: Mapped[str] = mapped_column(String(60), unique=True)
+    expires_on: Mapped[date] = mapped_column(Date)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    technicians: Mapped[list[Technician]] = relationship(
+        secondary=technician_coverage, back_populates="company_licenses", order_by="Technician.name"
+    )
+
+
+class JourneymanCard(Base):
+    """A county journeyman certificate. Recorded and tracked for expiry; it does not unlock jobs
+    on its own (only a DBPR license, the technician's or a company's, does)."""
+
+    __tablename__ = "journeyman_cards"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    technician_id: Mapped[int] = mapped_column(ForeignKey("technicians.id", ondelete="CASCADE"), index=True)
+    county: Mapped[str] = mapped_column(String(60), default="Miami-Dade")
+    trade: Mapped[str] = mapped_column(String(20))
+    number: Mapped[str] = mapped_column(String(60))
+    expires_on: Mapped[date] = mapped_column(Date)
+
+    technician: Mapped[Technician] = relationship(back_populates="cards")
 
 
 class AuditLog(Base):

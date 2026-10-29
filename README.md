@@ -11,9 +11,25 @@ Not in the pilot: payments, native apps, automatic dispatch, customer accounts, 
 
 ## The Florida license rule
 
-Electrical, plumbing and HVAC jobs can **never** be assigned to a technician without a matching,
-unexpired Florida license on record. This is enforced in the backend (`backend/app/licensing.py`),
-not just hidden in the screen, and no one can override it, emergencies included. It also blocks the
+Electrical, plumbing and HVAC jobs can **never** be assigned to a technician without a valid,
+verified Florida license on record. A technician can be licensed for a trade in either of two ways:
+
+| How they're licensed | What's recorded | Example |
+|---|---|---|
+| **Their own license** | The license, in their name | A plumber with their own CFC license |
+| **Covered by a company's license** | A **company license** (company name, class, number) entered once under Technicians, then **Company licenses**, and linked to every technician it covers | Ernesto works under Homero's license at Shama Construction |
+
+Either one counts, as long as it is on DBPR, current, and verified by the owner. One company license
+can cover many technicians; a technician can have their own license for one trade and company coverage
+for another. **Journeyman cards** (county certificates) are recorded per technician and watched for
+expiry, but they don't unlock jobs on their own: only a DBPR license does. A general contractor license
+(CGC, CBC, CRC) isn't accepted for these trades, because in Florida electrical, plumbing and HVAC work
+needs its own license class.
+
+This is enforced in the backend (`backend/app/licensing.py`), not just hidden in the screen, and no one
+can override it, emergencies included. Company licenses follow the same rules as personal ones: format
+checked, DBPR checked, verified by the owner, unverified again after any change, and they can't be
+changed, unlinked or removed while a technician they cover has an open job that needs them. It also blocks the
 ways around it:
 
 - changing an assigned job's service to a licensed trade the technician isn't licensed for
@@ -48,7 +64,8 @@ up and marks it verified, and his name and the time are recorded. On top of that
 - any change to a license (number, class, trade, expiry) makes it **unverified** again, so pushing an
   expired date forward doesn't work
 - an expiry more than ~2 years ahead is refused (Florida contractor licenses renew every 2 years)
-- one license number can be on only one technician, so licenses can't be copied between people
+- a personal license number can be on only one technician, so licenses can't be copied between people
+  (people who share a company's license are linked to the one company license instead)
 - every technician and license change is kept in a permanent **History** (who, what, when)
 
 Every refused attempt is recorded in the job's Activity log. A license is valid through its

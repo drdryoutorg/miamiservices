@@ -8,7 +8,7 @@ import { ApiError } from "./error";
 import { store } from "../lib/storage";
 import { LICENSED_TRADES, TRADES, todayMiami, tradeLabel } from "../lib/format";
 
-const KEY = "mr-demo-v6";
+const KEY = "mr-demo-v7";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
@@ -79,6 +79,9 @@ function seed() {
       licenses: [{ id: 4, trade: "plumbing", license_type: "CFC", number: "CFC1428765", expires_on: addDays(today, 18), ...ok }] },
     { id: 6, name: "Miguel Santos", phone: "+13055550166", trades: ["plumbing"], photo_url: avatar("Miguel Santos", 95), active: true, access_token: newToken(),
       licenses: [{ id: 5, trade: "plumbing", license_type: "CFC", number: "CFC1431122", expires_on: addDays(today, 500), verified_at: null, verified_by: null }] },
+    { id: 7, name: "Jorge Pineda", phone: "+13055550177", trades: ["plumbing"], photo_url: avatar("Jorge Pineda", 45), active: true, access_token: newToken(),
+      licenses: [], company_license_ids: [1],
+      cards: [{ id: 1, county: "Miami-Dade", trade: "plumbing", number: "JP-204518", expires_on: addDays(today, 260) }] },
     { id: 5, name: "Ana Castillo", phone: "+13055550155", trades: ["water", "mold"], photo_url: avatar("Ana Castillo", 330), active: true, access_token: newToken(), licenses: [] },
   ];
   const svc = (code) => SERVICES.find((s) => s.code === code);
@@ -117,7 +120,9 @@ function seed() {
     job(5, "ac-repair", "done", 2, 260, { customer_name: "Hannah Brooks", customer_phone: "+13055550199", street: "300 Alton Rd", zip: "33139", description: "AC blowing warm air." }),
   ];
   const audit = [{ at: isoAgo(60 * 24 * 3), actor: "Coordinator", action: "license_added", technician_id: 6, detail: "Added Plumbing CFC CFC1431122. Not verified yet." }];
-  return { seq: { job: 5, tech: 6, lic: 5, event: 100 }, technicians: techs, jobs, audit, session: null };
+  const companies = [{ id: 1, company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number: "CFC1437781",
+    expires_on: addDays(today, 420), ...ok }];
+  return { seq: { job: 5, tech: 7, lic: 5, event: 100, company: 1, card: 1 }, technicians: techs, jobs, audit, companies, session: null };
 }
 
 let db = load();
@@ -152,26 +157,34 @@ function normalizePhone(raw = "") {
   return n;
 }
 
+const companiesOf = (tech) => (tech.company_license_ids || []).map((id) => (db.companies || []).find((c) => c.id === id)).filter(Boolean);
+
 function check(tech, trade, on = todayMiami()) {
   const label = tradeLabel(trade);
   if (!tech.active) return { ok: false, hard_block: true, needs_confirm: false, reason: `${tech.name} is inactive.` };
   if (LICENSED_TRADES.includes(trade)) {
-    const matching = tech.licenses.filter((l) => l.trade === trade && l.number.trim());
-    const current = matching.filter((l) => l.expires_on >= on);
-    const valid = current.filter((l) => l.verified_at);
+    // Their own license, or a company license they work under: either counts if current and verified.
+    const own = tech.licenses.filter((l) => l.trade === trade && l.number.trim()).map((l) => ({ kind: "own", l }));
+    const company = companiesOf(tech).filter((c) => c.trade === trade).map((c) => ({ kind: "company", l: c }));
+    const matching = [...own, ...company];
+    const latest = (list) => list.sort((a, b) => (a.l.expires_on < b.l.expires_on ? 1 : -1))[0];
+    const who = (m) => (m.kind === "company" ? `${m.l.company_name}'s` : `${tech.name}'s`);
+    const current = matching.filter((m) => m.l.expires_on >= on);
+    const valid = current.filter((m) => m.l.verified_at);
     if (valid.length) {
-      const l = valid.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
-      return { ok: true, hard_block: false, needs_confirm: false, reason: `Florida ${label} license ${l.number}, verified, valid until ${l.expires_on}.` };
+      const m = latest(valid);
+      const via = m.kind === "company" ? `covered by ${m.l.company_name}'s` : "own";
+      return { ok: true, hard_block: false, needs_confirm: false, reason: `Florida ${label} license ${m.l.number} (${via}), verified, valid until ${m.l.expires_on}.` };
     }
     if (current.length) {
-      const l = current.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
-      return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${tech.name}'s Florida ${label} license ${l.number} hasn't been verified on DBPR yet. The owner must verify it first.` };
+      const m = latest(current);
+      return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${who(m)} Florida ${label} license ${m.l.number} hasn't been verified on DBPR yet. The owner must verify it first.` };
     }
     if (matching.length) {
-      const l = matching.sort((a, b) => (a.expires_on < b.expires_on ? 1 : -1))[0];
-      return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${tech.name}'s Florida ${label} license ${l.number} expired on ${l.expires_on}.` };
+      const m = latest(matching);
+      return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${who(m)} Florida ${label} license ${m.l.number} expired on ${m.l.expires_on}.` };
     }
-    return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${tech.name} has no Florida ${label} license on record.` };
+    return { ok: false, hard_block: true, needs_confirm: false, reason: `Blocked: ${tech.name} has no Florida ${label} license on record (their own or a company's).` };
   }
   if (tech.trades.includes(trade)) return { ok: true, hard_block: false, needs_confirm: false, reason: `${label} technician.` };
   return { ok: false, hard_block: false, needs_confirm: true, reason: `${label} is not listed in ${tech.name}'s trades.` };
@@ -216,7 +229,7 @@ function normalizeLicense(data) {
   const code = (data.license_type || "").trim().toUpperCase().split(" ")[0];
   if (!types[code]) fail(422, `${tradeLabel(data.trade)} licenses must be one of: ${Object.entries(types).map(([c, n]) => `${c} (${n})`).join(", ")}.`);
   const number = (data.number || "").toUpperCase().replace(/[\s-]/g, "");
-  if (!new RegExp(`^${code}\\d{5,8}$`).test(number)) fail(422, `Class ${code} license numbers look like ${code}1234567: ${code} followed by its digits. Copy it exactly from DBPR.`);
+  if (!new RegExp(`^${code}[A-Z]?\\d{5,8}$`).test(number)) fail(422, `Class ${code} license numbers look like ${code}1234567: ${code} followed by its digits. Copy it exactly from DBPR.`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on || "")) fail(422, "Enter the expiry date.");
   if (data.expires_on > addDays(todayMiami(), LICENSE_MAX_DAYS_AHEAD)) fail(422, "Florida contractor licenses are renewed every 2 years, so this expiry date can't be right. Use the exact date shown on DBPR.");
   return { trade: data.trade, license_type: code, number, expires_on: data.expires_on };
@@ -278,7 +291,19 @@ function jobTech(j) {
   if (t) return techSummary(t);
   return j.technician_name ? { id: null, name: j.technician_name, phone: null, trades: [], photo_url: null, removed: true } : null;
 }
-const techOut = (t) => ({ ...techSummary(t), active: t.active, licenses: t.licenses.map(licenseOut), link: techUrl(t.access_token), active_jobs: activeCount(t.id) });
+const companyOut = (c, withTechs = false) => ({
+  ...licenseOut(c), company_name: c.company_name,
+  ...(withTechs ? { technicians: db.technicians.filter((t) => (t.company_license_ids || []).includes(c.id)).map((t) => ({ id: t.id, name: t.name, active: t.active })) } : {}),
+});
+const cardOut = (c) => {
+  const days = Math.round((new Date(`${c.expires_on}T12:00:00Z`) - new Date(`${todayMiami()}T12:00:00Z`)) / 86400000);
+  return { ...c, expired: days < 0, expires_soon: days >= 0 && days <= 30 };
+};
+const techOut = (t) => ({
+  ...techSummary(t), active: t.active, licenses: t.licenses.map(licenseOut),
+  company_licenses: companiesOf(t).map((c) => companyOut(c)), cards: (t.cards || []).map(cardOut),
+  link: techUrl(t.access_token), active_jobs: activeCount(t.id),
+});
 
 function jobOut(j) {
   const { events, tracking_token, service_code, technician_id, ...rest } = j;
@@ -622,6 +647,107 @@ export const demoApi = {
     db.audit.push({ at: now(), actor: u.name, action: "job_deleted", technician_id: null, detail: `Deleted cancelled job ${j.code} (${j.customer_name}, ${j.address}).` });
     db.jobs = db.jobs.filter((x) => x.id !== j.id);
     return { ok: true };
+  }),
+  listCompanyLicenses: () => run(() => {
+    const u = requireSession();
+    return { company_licenses: (db.companies || []).map((c) => companyOut(c, true)), license_types: LICENSE_TYPES,
+      dbpr_url: DBPR_URL, dbpr: { on: false, checked_at: null, licenses: 0 }, can_verify: u.role === "owner" };
+  }),
+  addCompanyLicense: (data) => run(() => {
+    const u = requireSession();
+    validate((data.company_name || "").trim().length >= 2, "Enter the company's name.");
+    const lic = normalizeLicense(data);
+    const other = (db.companies || []).find((c) => c.number === lic.number);
+    if (other) fail(409, `${lic.number} is already on file for ${other.company_name}. Add the technician to it instead.`);
+    db.companies = db.companies || [];
+    db.seq.company = (db.seq.company || 0) + 1;
+    const c = { id: db.seq.company, company_name: data.company_name.trim(), ...lic, verified_at: null, verified_by: null };
+    db.companies.push(c);
+    db.audit.push({ at: now(), actor: u.name, action: "company_license_added", technician_id: null, detail: `Added ${c.company_name}'s ${describeLicense(c)}. Not verified yet.` });
+    return companyOut(c, true);
+  }),
+  updateCompanyLicense: (id, data) => run(() => {
+    const u = requireSession();
+    const c = (db.companies || []).find((x) => x.id === Number(id));
+    if (!c) fail(404, "Company license not found.");
+    const lic = normalizeLicense(data);
+    const other = db.companies.find((x) => x.number === lic.number && x.id !== c.id);
+    if (other) fail(409, `${lic.number} is already on file for ${other.company_name}.`);
+    const before = `${c.company_name} ${describeLicense(c)}`;
+    Object.assign(c, { company_name: data.company_name.trim(), ...lic });
+    if (`${c.company_name} ${describeLicense(c)}` === before) return companyOut(c, true);
+    c.verified_at = null; c.verified_by = null;
+    db.technicians.filter((t) => (t.company_license_ids || []).includes(c.id)).forEach(assertActiveJobsCovered);
+    db.audit.push({ at: now(), actor: u.name, action: "company_license_changed", technician_id: null, detail: `Changed ${before}. Needs verifying again.` });
+    return companyOut(c, true);
+  }),
+  verifyCompanyLicense: (id) => run(() => {
+    const u = requireSession();
+    if (u.role !== "owner") fail(403, "Only the owner account can do this.");
+    const c = (db.companies || []).find((x) => x.id === Number(id));
+    if (!c) fail(404, "Company license not found.");
+    if (c.expires_on < todayMiami()) fail(409, "This license has expired. Update it with the renewed license from DBPR.");
+    c.verified_at = now(); c.verified_by = u.name;
+    db.audit.push({ at: now(), actor: u.name, action: "company_license_verified", technician_id: null, detail: `Verified ${c.company_name}'s ${describeLicense(c)} on DBPR.` });
+    return companyOut(c, true);
+  }),
+  deleteCompanyLicense: (id) => run(() => {
+    const u = requireSession();
+    const c = (db.companies || []).find((x) => x.id === Number(id));
+    if (!c) fail(404, "Company license not found.");
+    const covered = db.technicians.filter((t) => (t.company_license_ids || []).includes(c.id));
+    covered.forEach((t) => { t.company_license_ids = t.company_license_ids.filter((x) => x !== c.id); });
+    covered.forEach(assertActiveJobsCovered);
+    covered.forEach((t) => audit(u, "coverage_removed", t, `No longer covered by ${c.company_name}'s ${c.number} (company license removed).`));
+    db.companies = db.companies.filter((x) => x.id !== c.id);
+    return { ok: true };
+  }),
+  addCoverage: (techId, companyLicenseId) => run(() => {
+    const u = requireSession();
+    const t = getTech(techId);
+    const c = (db.companies || []).find((x) => x.id === Number(companyLicenseId));
+    if (!c) fail(404, "Company license not found.");
+    t.company_license_ids = t.company_license_ids || [];
+    if (!t.company_license_ids.includes(c.id)) {
+      t.company_license_ids.push(c.id);
+      if (!t.trades.includes(c.trade)) t.trades = [...t.trades, c.trade].sort();
+      audit(u, "coverage_added", t, `Covered by ${c.company_name}'s ${describeLicense(c)}.`);
+    }
+    return techOut(t);
+  }),
+  removeCoverage: (techId, companyLicenseId) => run(() => {
+    const u = requireSession();
+    const t = getTech(techId);
+    const c = (db.companies || []).find((x) => x.id === Number(companyLicenseId));
+    if (c && (t.company_license_ids || []).includes(c.id)) {
+      t.company_license_ids = t.company_license_ids.filter((x) => x !== c.id);
+      assertActiveJobsCovered(t);
+      audit(u, "coverage_removed", t, `No longer covered by ${c.company_name}'s ${c.number}.`);
+    }
+    return techOut(t);
+  }),
+  addCard: (techId, data) => run(() => {
+    const u = requireSession();
+    const t = getTech(techId);
+    validate((data.number || "").trim().length >= 3, "Enter the card number.");
+    validate(/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on || ""), "Enter the expiry date printed on the card.");
+    if (data.expires_on > addDays(todayMiami(), 1500)) fail(422, "Use the expiry date printed on the card.");
+    const number = data.number.trim().toUpperCase();
+    t.cards = t.cards || [];
+    if (t.cards.some((c) => c.number === number && c.trade === data.trade)) fail(409, "That card is already on file for this technician.");
+    db.seq.card = (db.seq.card || 0) + 1;
+    t.cards.push({ id: db.seq.card, county: (data.county || "Miami-Dade").trim(), trade: data.trade, number, expires_on: data.expires_on });
+    audit(u, "card_added", t, `Added ${data.county || "Miami-Dade"} ${tradeLabel(data.trade)} journeyman card ${number}, expires ${data.expires_on}.`);
+    return techOut(t);
+  }),
+  deleteCard: (techId, cardId) => run(() => {
+    const u = requireSession();
+    const t = getTech(techId);
+    const card = (t.cards || []).find((c) => c.id === Number(cardId));
+    if (!card) fail(404, "Card not found.");
+    t.cards = t.cards.filter((c) => c.id !== card.id);
+    audit(u, "card_removed", t, `Removed ${card.county} ${tradeLabel(card.trade)} journeyman card ${card.number}.`);
+    return techOut(t);
   }),
   deleteTechnician: (id, password) => run(() => {
     const u = ownerWithPassword(password);
