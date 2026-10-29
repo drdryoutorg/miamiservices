@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import { Avatar, Button, ErrorNote, Field, Modal, Spinner } from "../../components/ui";
+import { Avatar, Button, ErrorNote, Field, Modal, Spinner, Input, Select } from "../../components/ui";
 import { Camera, Chat, Copy, Lock, Plus, Refresh, TradeIcon } from "../../components/icons";
 import { LICENSED_TRADES, TRADES, copyText, dateTimeOf, prettyPhone, todayMiami, tradeLabel } from "../../lib/format";
 import { href, navigate } from "../../lib/router";
@@ -58,28 +58,28 @@ function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy }) {
     <form noValidate className="grid gap-3 rounded-xl border border-line bg-paper p-3 sm:grid-cols-2" onSubmit={submit}>
       <Field label="Trade">
         {(p) => (
-          <select {...p} className="field" value={f.trade}
+          <Select {...p} value={f.trade}
             onChange={(e) => { setF({ ...f, trade: e.target.value, license_type: firstCode(e.target.value) }); setError(""); }}>
             {LICENSED_TRADES.map((t) => <option key={t} value={t}>{tradeLabel(t)}</option>)}
-          </select>
+          </Select>
         )}
       </Field>
       <Field label="License class">
         {(p) => (
-          <select {...p} className="field" value={f.license_type} onChange={set("license_type")}>
+          <Select {...p} value={f.license_type} onChange={set("license_type")}>
             {Object.entries(licenseTypes[f.trade] ?? {}).map(([c, name]) => <option key={c} value={c}>{c}: {name}</option>)}
-          </select>
+          </Select>
         )}
       </Field>
-      <Field label="License number">{(p) => <input {...p} className="field uppercase" value={f.number} onChange={set("number")} placeholder={`${code}1234567`} required />}</Field>
-      <Field label="Expires on">{(p) => <input {...p} className="field" type="date" max={maxExpiry()} value={f.expires_on} onChange={set("expires_on")} required />}</Field>
+      <Field label="License number">{(p) => <Input {...p} className="uppercase" value={f.number} onChange={set("number")} placeholder={`${code}1234567`} required />}</Field>
+      <Field label="Expires on">{(p) => <Input {...p} type="date" max={maxExpiry()} value={f.expires_on} onChange={set("expires_on")} required />}</Field>
       <p className="text-sm text-muted sm:col-span-2">
         Copy the number and expiry exactly as shown on DBPR. A new or changed license can't be used for jobs until the owner verifies it.
       </p>
       {error && <div className="sm:col-span-2"><ErrorNote>{error}</ErrorNote></div>}
       <div className="flex justify-end gap-2 sm:col-span-2">
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" size="sm" variant="dark" disabled={busy}>{busy ? <Spinner /> : "Save license"}</Button>
+        <Button type="submit" size="sm" variant="primary" disabled={busy}>{busy ? <Spinner /> : "Save license"}</Button>
       </div>
     </form>
   );
@@ -97,7 +97,7 @@ function VerifyPanel({ lic, tech, dbprUrl, busy, onCancel, onConfirm }) {
       </label>
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" variant="dark" disabled={!checked || busy} onClick={onConfirm}>{busy ? <Spinner /> : "Mark verified"}</Button>
+        <Button size="sm" variant="primary" disabled={!checked || busy} onClick={onConfirm}>{busy ? <Spinner /> : "Mark verified"}</Button>
       </div>
     </div>
   );
@@ -162,19 +162,19 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
 
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); act("save", () => api.updateTechnician(t.id, form)); }}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name">{(p) => <input {...p} className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
-            <Field label="Mobile (WhatsApp)">{(p) => <input {...p} className="field" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />}</Field>
+            <Field label="Name">{(p) => <Input {...p} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
+            <Field label="Mobile (WhatsApp)">{(p) => <Input {...p} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />}</Field>
           </div>
           <div>
             <p className="mb-1.5 text-[15px] font-semibold">Trades</p>
             <TradePicker value={form.trades} onChange={(trades) => setForm({ ...form, trades })} />
           </div>
-          {dirty && <div className="flex justify-end"><Button type="submit" variant="dark" disabled={busy === "save" || !form.trades.length}>{busy === "save" ? <Spinner /> : "Save changes"}</Button></div>}
+          {dirty && <div className="flex justify-end"><Button type="submit" variant="primary" disabled={busy === "save" || !form.trades.length}>{busy === "save" ? <Spinner /> : "Save changes"}</Button></div>}
         </form>
 
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="font-cond text-xl font-bold">Florida licenses</h3>
+            <h3 className="font-cond text-[26px] font-extrabold leading-none">Florida licenses</h3>
             {licEdit !== "new" && <Button size="sm" variant="outline" onClick={() => setLicEdit("new")}><Plus size={16} /> Add license</Button>}
           </div>
           <p className="mb-3 text-sm text-muted">
@@ -211,7 +211,7 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
                 </div>
                 <div className="ml-auto flex shrink-0 gap-1">
                   {canVerify && !l.verified && !l.expired && verifying !== l.id && (
-                    <Button size="sm" variant="dark" onClick={() => setVerifying(l.id)}>Verify</Button>
+                    <Button size="sm" variant="primary" onClick={() => setVerifying(l.id)}>Verify</Button>
                   )}
                   <Button size="sm" variant="ghost" onClick={() => setLicEdit(l.id)}>Edit</Button>
                   <Button size="sm" variant="ghost" className="text-danger" disabled={busy === `del-${l.id}`}
@@ -228,7 +228,7 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
         </div>
 
         <div>
-          <h3 className="mb-2 font-cond text-xl font-bold">Technician link</h3>
+          <h3 className="mb-2 font-cond text-[26px] font-extrabold leading-none">Technician link</h3>
           <p className="mb-2 text-sm text-muted">Private link to their jobs. No app or password: anyone with the link sees this technician's jobs, so only send it to them.</p>
           <p className="break-all rounded-lg bg-ink/5 px-3 py-2 font-mono text-sm">{t.link}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -249,7 +249,7 @@ function TechEditor({ tech, licenseTypes, canVerify, dbprUrl, onClose, onSaved }
         </div>
 
         <div>
-          <h3 className="mb-2 font-cond text-xl font-bold">History</h3>
+          <h3 className="mb-2 font-cond text-[26px] font-extrabold leading-none">History</h3>
           {history.length ? (
             <ol className="max-h-56 space-y-2 overflow-y-auto">
               {history.map((h, i) => (
@@ -286,14 +286,14 @@ function NewTech({ onClose, onCreated }) {
         setBusy(true); setError("");
         try { onCreated(await api.createTechnician(f)); } catch (err) { setError(err.message); } finally { setBusy(false); }
       }}>
-        <Field label="Name">{(p) => <input {...p} className="field" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
-        <Field label="Mobile (WhatsApp)">{(p) => <input {...p} className="field" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="305 234 5678" />}</Field>
+        <Field label="Name">{(p) => <Input {...p} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
+        <Field label="Mobile (WhatsApp)">{(p) => <Input {...p} type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="305 234 5678" />}</Field>
         <div><p className="mb-1.5 text-[15px] font-semibold">Trades</p><TradePicker value={f.trades} onChange={(trades) => setF({ ...f, trades })} /></div>
         <p className="text-sm text-muted">Add licenses and a photo on the next screen.</p>
         <ErrorNote>{error}</ErrorNote>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="dark" disabled={busy}>{busy ? <Spinner /> : "Add technician"}</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{busy ? <Spinner /> : "Add technician"}</Button>
         </div>
       </form>
     </Modal>
@@ -316,7 +316,7 @@ export default function Technicians({ onAuthError, user }) {
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h1 className="font-cond text-3xl font-bold">Technicians</h1>
+        <h1 className="font-cond text-[44px] font-extrabold leading-none">Technicians</h1>
         <Button onClick={() => setAdding(true)} className="shrink-0"><Plus size={18} /> <span className="sm:hidden">Add</span><span className="hidden sm:inline">Add technician</span></Button>
       </div>
       <ErrorNote>{error}</ErrorNote>
@@ -330,7 +330,7 @@ export default function Technicians({ onAuthError, user }) {
           const unverified = (tr) => t.licenses.some((l) => l.trade === tr && l.expires_on >= today && !l.verified);
           return (
             <li key={t.id}>
-              <button onClick={() => setEditing(t)} className={`flex w-full items-start gap-3 rounded-2xl border border-line bg-surface p-4 text-left hover:border-ink/40 ${t.active ? "" : "opacity-60"}`}>
+              <button onClick={() => setEditing(t)} className={`flex w-full transition-colors duration-200 ease-snap hover:border-ink/40 items-start gap-3 rounded-xl border-[1.5px] border-line bg-surface p-4 text-left ${t.active ? "" : "opacity-60"}`}>
                 <Avatar src={t.photo_url} name={t.name} size={52} />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
@@ -361,7 +361,7 @@ export default function Technicians({ onAuthError, user }) {
         })}
       </ul>
       {data && !data.technicians.length && (
-        <p className="rounded-2xl border border-dashed border-line p-8 text-center text-muted">No technicians yet. Add your team to start assigning jobs.</p>
+        <p className="rounded-xl border border-dashed border-line p-8 text-center text-muted">No technicians yet. Add your team to start assigning jobs.</p>
       )}
 
       {editing && (

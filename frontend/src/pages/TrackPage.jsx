@@ -41,12 +41,13 @@ export default function TrackPage({ token }) {
           <Wordmark light />
           <LangToggle lang={lang} setLang={setLang} dark />
         </div>
+        <div aria-hidden="true" className="h-1.5 bg-livery" />
       </header>
 
       <main className="mx-auto max-w-lg px-5 pb-12 pt-6" aria-live="polite">
         {!data && !error && <div className="py-16 text-center text-muted"><Spinner /></div>}
         {error && !data && (
-          <div className="rounded-2xl border border-line bg-surface p-6">
+          <div className="rounded-xl border border-line bg-surface p-6">
             <p className="text-lg">{t(error)}</p>
             {error !== "not_found" && <Button className="mt-4" variant="outline" onClick={load}>{t("retry")}</Button>}
           </div>
@@ -55,18 +56,18 @@ export default function TrackPage({ token }) {
         {data && (
           <>
             <p className="text-[15px] font-medium text-muted">{t("request_no", { code: data.code })}</p>
-            <h1 className="mt-1 font-cond text-[40px] font-bold leading-[1] tracking-tight">
+            <h1 className="mt-1 font-cond text-[48px] font-extrabold leading-[0.95]">
               {t(`head_${data.status}`, { name: tech?.name?.split(" ")[0] ?? "" })}
             </h1>
             {data.status === "new" && <p className="mt-3 text-lg text-muted">{t("sub_new")}</p>}
             {data.status === "cancelled" && <p className="mt-3 text-lg text-muted">{t("sub_cancelled")}</p>}
 
             {tech && data.status !== "cancelled" && (
-              <section className="mt-6 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4" aria-label={t("your_tech")}>
+              <section className="mt-6 flex items-center gap-4 rounded-xl border border-line bg-surface p-4" aria-label={t("your_tech")}>
                 <Avatar src={tech.photo_url} name={tech.name} size={84} />
                 <div className="min-w-0">
                   <p className="text-sm text-muted">{t("your_tech")}</p>
-                  <p className="font-cond text-3xl font-bold leading-tight">{tech.name}</p>
+                  <p className="font-cond text-[34px] font-extrabold leading-none">{tech.name}</p>
                   <p className="mt-1 inline-flex items-center gap-1.5 text-[15px] font-medium text-tide">
                     <TradeIcon trade={data.trade} size={18} /> {tradeLabel(data.trade, lang)}
                   </p>
@@ -75,7 +76,7 @@ export default function TrackPage({ token }) {
             )}
 
             {data.status === "cancelled" ? (
-              <div className="mt-6 flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 text-muted">
+              <div className="mt-6 flex items-center gap-3 rounded-xl border border-line bg-surface p-4 text-muted">
                 <X /> {t("status_cancelled")}
               </div>
             ) : (
@@ -89,8 +90,8 @@ export default function TrackPage({ token }) {
                         <span className={`absolute left-[13px] top-7 h-[calc(100%-1.25rem)] w-0.5 ${i < reached ? "bg-tide" : "bg-line"}`} aria-hidden="true" />
                       )}
                       <span className={`relative z-[1] mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${
-                        isCurrent ? "border-flare bg-flare" : isDone ? "border-tide bg-tide" : "border-line bg-surface"}`} aria-hidden="true">
-                        {isDone && <span className="h-2.5 w-2.5 rounded-full bg-white" />}
+                        isCurrent ? "border-ink bg-signal" : isDone ? "border-tide bg-tide" : "border-line bg-surface"}`} aria-hidden="true">
+                        {isDone && <span className={`h-2.5 w-2.5 rounded-full ${isCurrent ? "bg-[#171B21]" : "bg-white"}`} />}
                       </span>
                       <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
                         <span className={`text-lg ${isCurrent ? "font-bold" : isDone ? "font-semibold" : "text-muted"}`}>

@@ -1,0 +1,130 @@
+"""Web Push: notifications on technicians' and dispatchers' phones, even with the page closed.
+
+Free and independent of Twilio. Each phone that taps "Turn on notifications" stores a
+subscription; we send to it when something happens:
+  - a job is assigned to a technician -> that technician's phones
+  - a new request arrives            -> every dispatcher's phones
+
+Sending happens after the response (FastAPI background task) and never inside a database
+transaction (the API's connections are cut after 30 idle seconds in one).
+Subscriptions the push service reports as gone (404/410) are deleted.
+"""
+
+import json
+import logging
+
+from pywebpush import WebPushException, webpush
+from sqlalchemy import select
+
+from .config import settings
+from .db import SessionLocal
+from .models import Job, PushSubscription, User, utcnow
+from .notify import tech_url
+
+log = logging.getLogger("push")
+
+
+def enabled() -> bool:
+    return bool(settings.vapid_public_key and settings.vapid_private_key)
+
+
+def save_subscription(db, sub: dict, *, technician_id: int | None = None, user_id: int | None = None,
+                      user_agent: str = "") -> PushSubscription:
+    row = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == sub["endpoint"]))
+    if not row:
+        row = PushSubscription(endpoint=sub["endpoint"])
+        db.add(row)
+    row.p256dh, row.auth = sub["keys"]["p256dh"], sub["keys"]["auth"]
+    row.technician_id, row.user_id = technician_id, user_id
+    row.user_agent = (user_agent or "")[:300]
+    return row
+
+
+def _send(rows: list[tuple[int, str, str, str]], payload: dict) -> None:
+    """rows: (id, endpoint, p256dh, auth). No database transaction is open while sending."""
+    body = json.dumps(payload)
+    sent, gone = [], []
+    for sub_id, endpoint, p256dh, auth in rows:
+        try:
+            webpush(
+                subscription_info={"endpoint": endpoint, "keys": {"p256dh": p256dh, "auth": auth}},
+                data=body,
+                vapid_private_key=settings.vapid_private_key,
+                vapid_claims={"sub": settings.vapid_subject},
+                ttl=3600,
+                headers={"Urgency": "high"},
+                timeout=10,
+            )
+            sent.append(sub_id)
+        except WebPushException as exc:
+            status = getattr(exc.response, "status_code", None)
+            if status in (404, 410):
+                gone.append(sub_id)  # the phone unsubscribed or the app was removed
+            else:
+                log.warning("Push to subscription %s failed: %s", sub_id, exc)
+        except Exception as exc:  # noqa: BLE001 - one bad phone must not stop the others
+            log.warning("Push to subscription %s failed: %s", sub_id, exc)
+    if sent or gone:
+        with SessionLocal() as db:
+            for row in db.scalars(select(PushSubscription).where(PushSubscription.id.in_(sent + gone))):
+                if row.id in gone:
+                    db.delete(row)
+                else:
+                    row.last_sent_at = utcnow()
+            db.commit()
+
+
+def _rows(stmt) -> list[tuple[int, str, str, str]]:
+    with SessionLocal() as db:
+        return [(r.id, r.endpoint, r.p256dh, r.auth) for r in db.scalars(stmt)]
+
+
+def notify_assignment(job_id: int) -> None:
+    """Background task: tell the assigned technician's phones about their new job."""
+    if not enabled():
+        return
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        if not job or not job.technician:
+            return
+        service = job.service.name_en if job.service else job.trade
+        payload = {
+            "title": f"New job {job.code}",
+            "body": f"{service}: {job.address}",
+            "url": tech_url(job.technician.access_token),
+            "tag": f"job-{job.id}",
+        }
+        tech_id = job.technician_id
+    _send(_rows(select(PushSubscription).where(PushSubscription.technician_id == tech_id)), payload)
+
+
+def notify_new_request(job_id: int) -> None:
+    """Background task: tell every dispatcher's phones that a request is waiting."""
+    if not enabled():
+        return
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        if not job:
+            return
+        service = job.service.name_en if job.service else job.trade
+        payload = {
+            "title": f"New request {job.code}",
+            "body": f"{service}: {job.customer_name}, {job.address}",
+            "url": f"{settings.staff_base_url.rstrip('/')}/dispatch",
+            "tag": f"request-{job.id}",
+        }
+    stmt = (select(PushSubscription).join(User, PushSubscription.user_id == User.id)
+            .where(User.is_active))
+    _send(_rows(stmt), payload)
+
+
+def send_test(*, technician_id: int | None = None, user_id: int | None = None) -> int:
+    """Send a test notification to one person's phones. Returns how many phones it went to."""
+    if not enabled():
+        return 0
+    stmt = select(PushSubscription).where(
+        PushSubscription.technician_id == technician_id if technician_id else PushSubscription.user_id == user_id)
+    rows = _rows(stmt)
+    _send(rows, {"title": "Miami Rescue 24/7", "body": "Notifications are working on this phone.",
+                 "url": "", "tag": "test"})
+    return len(rows)

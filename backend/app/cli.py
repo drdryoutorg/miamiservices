@@ -5,6 +5,7 @@
   python -m app.cli set-password --email info@miamirescue247.com
   python -m app.cli list-dispatchers
   python -m app.cli test-whatsapp --to +13055550100 [--lang es | --tech]
+  python -m app.cli generate-push-keys
 """
 
 import argparse
@@ -25,6 +26,22 @@ def ask_password() -> str:
     if getpass.getpass("Repeat password: ") != password:
         sys.exit("Passwords don't match.")
     return password
+
+
+def generate_push_keys() -> None:
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    raw_private = key.private_numbers().private_value.to_bytes(32, "big")
+    raw_public = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()  # noqa: E731
+    print("Add these two lines to .env, then: docker compose up -d")
+    print(f"VAPID_PUBLIC_KEY={b64(raw_public)}")
+    print(f"VAPID_PRIVATE_KEY={b64(raw_private)}")
+    print("Keep the private key secret. Changing the keys later means everyone turns notifications on again.")
 
 
 def test_whatsapp(args) -> None:
@@ -67,11 +84,16 @@ def main() -> None:
     disable = sub.add_parser("disable-dispatcher")
     disable.add_argument("--email", required=True)
     sub.add_parser("list-dispatchers")
+    sub.add_parser("generate-push-keys", help="make the VAPID keys for phone notifications")
     test = sub.add_parser("test-whatsapp", help="send one sample WhatsApp through Twilio to check the setup")
     test.add_argument("--to", required=True, help="your own phone, e.g. +13055550100")
     test.add_argument("--lang", choices=["en", "es"], default="en")
     test.add_argument("--tech", action="store_true", help="send the technician template instead")
     args = parser.parse_args()
+
+    if args.cmd == "generate-push-keys":
+        generate_push_keys()
+        return
 
     if args.cmd == "test-whatsapp":
         test_whatsapp(args)

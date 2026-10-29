@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
-import { Avatar, Button, ErrorNote, LinkButton, Modal, Spinner, StatusPill } from "../../components/ui";
+import { Avatar, Button, ErrorNote, LinkButton, Modal, Spinner, StatusPill, Input, Textarea } from "../../components/ui";
 import { Chat, Copy, Lock, Phone, Pin, TradeIcon } from "../../components/icons";
 import { STATUS, copyText, dateTimeOf, prettyPhone, timeOf, tradeLabel } from "../../lib/format";
 import { href, navigate } from "../../lib/router";
@@ -10,7 +10,7 @@ import { JobFields } from "./NewJobModal";
 const Section = ({ title, children, aside }) => (
   <section className="border-b border-line px-5 py-5">
     <div className="mb-3 flex items-center justify-between gap-3">
-      <h3 className="font-cond text-xl font-bold">{title}</h3>
+      <h3 className="font-cond text-[26px] font-extrabold leading-none">{title}</h3>
       {aside}
     </div>
     {children}
@@ -138,7 +138,7 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
                 <JobFields form={form} setForm={setForm} services={services} hideNotes />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
-                  <Button type="submit" variant="dark" disabled={busy === "edit"}>{busy === "edit" ? <Spinner /> : "Save changes"}</Button>
+                  <Button type="submit" variant="primary" disabled={busy === "edit"}>{busy === "edit" ? <Spinner /> : "Save changes"}</Button>
                 </div>
               </form>
             ) : (
@@ -187,7 +187,7 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
                         {c.hard_block ? (
                           <span className="shrink-0 text-sm font-semibold text-danger">Blocked</span>
                         ) : (
-                          <Button size="sm" variant={c.needs_confirm ? "outline" : "dark"} disabled={!!busy}
+                          <Button size="sm" variant={c.needs_confirm ? "outline" : "primary"} disabled={!!busy}
                             onClick={() => (c.needs_confirm ? setConfirmTech(c) : assign(c))}>
                             {busy === `assign-${c.id}` ? <Spinner /> : "Assign"}
                           </Button>
@@ -197,7 +197,7 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
                         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                           <p className="flex-1 text-sm">{tradeLabel(job.trade)} isn't in {c.name}'s trades. Assign anyway?</p>
                           <Button size="sm" variant="outline" onClick={() => setConfirmTech(null)}>No</Button>
-                          <Button size="sm" variant="dark" onClick={() => assign(c, true)}>Assign anyway</Button>
+                          <Button size="sm" variant="primary" onClick={() => assign(c, true)}>Assign anyway</Button>
                         </div>
                       )}
                     </li>
@@ -254,7 +254,7 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
             {job.cancel_reason && <p className="mt-3 text-[15px] text-muted">Cancelled: {job.cancel_reason}</p>}
             {cancelling && (
               <div className="mt-3 space-y-2">
-                <input className="field" placeholder="Reason (optional), e.g. customer fixed it" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+                <Input placeholder="Reason (optional), e.g. customer fixed it" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" onClick={() => setCancelling(false)}>Keep job</Button>
                   <Button size="sm" variant="danger" disabled={!!busy}
@@ -271,10 +271,10 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
 
           {/* Notes for technician */}
           <Section title="Notes for the technician">
-            <textarea className="field min-h-[80px]" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Gate code, parking, pets…" />
+            <Textarea className="min-h-[80px]" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Gate code, parking, pets…" />
             {notes !== (job.dispatcher_notes || "") && (
               <div className="mt-2 flex justify-end">
-                <Button size="sm" variant="dark" disabled={busy === "notes"} onClick={() => act("notes", () => api.updateJob(job.id, { dispatcher_notes: notes }))}>
+                <Button size="sm" variant="primary" disabled={busy === "notes"} onClick={() => act("notes", () => api.updateJob(job.id, { dispatcher_notes: notes }))}>
                   {busy === "notes" ? <Spinner /> : "Save notes"}
                 </Button>
               </div>
@@ -284,7 +284,7 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError }) {
           {/* Activity */}
           <Section title="Activity">
             <form className="mb-4 flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (note.trim() && await act("note", () => api.addNote(job.id, note))) setNote(""); }}>
-              <input className="field !min-h-[2.75rem] !text-[15px]" placeholder="Add an internal note" value={note} onChange={(e) => setNote(e.target.value)} />
+              <Input size="sm" placeholder="Add an internal note" value={note} onChange={(e) => setNote(e.target.value)} />
               <Button type="submit" variant="outline" disabled={!note.trim() || busy === "note"}>Add</Button>
             </form>
             <ol className="space-y-3">

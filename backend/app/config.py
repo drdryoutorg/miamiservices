@@ -48,6 +48,14 @@ class Settings(BaseSettings):
 
     # WhatsApp: "manual" = dispatcher taps a pre-filled wa.me link (no API needed)
     #           "twilio" = sent automatically through Twilio WhatsApp
+    # Web Push: phone notifications from the site, even when it's closed. Generate the keys once
+    # with `python -m app.cli generate-push-keys` and put them in .env. Empty = push turned off.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:tech@miamirescue247.com"
+    # Tests only: extra push hosts to accept (comma separated). Never set in production.
+    push_test_hosts: str = ""
+
     whatsapp_mode: str = "manual"
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""

@@ -1,11 +1,12 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import address as addr
+from .. import push
 from ..config import settings
 from ..db import get_db
 from ..jobs import log
@@ -26,6 +27,7 @@ def config():
         "company_phone": settings.company_phone,
         "whatsapp_mode": settings.whatsapp_mode,
         "address_strict": settings.address_strict,
+        "push_key": settings.vapid_public_key if push.enabled() else None,
         "international_phones": settings.allow_international_phones,
         "trades": TRADES,
     }
@@ -96,13 +98,14 @@ def create_job(db: Session, data, source: str, actor: str) -> Job:
 
 
 @router.post("/requests", status_code=201)
-def submit_request(data: RequestIn, request: Request, db: Session = Depends(get_db)):
+def submit_request(data: RequestIn, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db)):
     limit(request, "request", 6, 600, "Too many requests from this device. Call us instead.")
     if data.website:
         # Bot filled the hidden field. Pretend success, store nothing.
         return {"code": "MR-0000", "tracking_token": "x"}
     job = create_job(db, data, "web", "Customer")
     db.commit()
+    bg.add_task(push.notify_new_request, job.id)
     return {"code": job.code, "tracking_token": job.tracking_token}
 
 

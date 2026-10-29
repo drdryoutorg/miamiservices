@@ -67,5 +67,11 @@ export const httpApi = {
   deleteLicense: (techId, licId) => req("DELETE", `/api/technicians/${techId}/licenses/${licId}`),
   // technician view
   getTechJobs: (token) => req("GET", `/api/tech/${enc(token)}`),
+  techPushSubscribe: (token, sub) => req("POST", `/api/tech/${enc(token)}/push`, sub),
+  techPushUnsubscribe: (token, endpoint) => req("DELETE", `/api/tech/${enc(token)}/push`, { endpoint }),
+  techPushTest: (token) => req("POST", `/api/tech/${enc(token)}/push/test`),
+  pushSubscribe: (sub) => req("POST", "/api/push", sub),
+  pushUnsubscribe: (endpoint) => req("DELETE", "/api/push", { endpoint }),
+  pushTest: () => req("POST", "/api/push/test"),
   setTechJobStatus: (token, jobId, status) => req("POST", `/api/tech/${enc(token)}/jobs/${jobId}/status`, { status }),
 };

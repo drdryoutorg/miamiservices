@@ -8,7 +8,7 @@ STATE="$BACKUP_DIR/.state"
 PENDING="$BACKUP_DIR/.pending"              # encrypted copies waiting to go off-site
 
 # Every table a complete dump must carry. Add to this list when the schema gains a table.
-EXPECTED_TABLES="alembic_version users services technicians licenses jobs job_events audit_log"
+EXPECTED_TABLES="alembic_version users services technicians licenses jobs job_events audit_log push_subscriptions"
 # Rows in these tables are never deleted by the app (jobs, their history, the license audit trail), so a restore with fewer than last time
 # means data went missing somewhere.
 GROWING_TABLES="jobs job_events audit_log"

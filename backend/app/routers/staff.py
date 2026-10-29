@@ -5,7 +5,7 @@ from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from PIL import Image, ImageOps
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -15,9 +15,11 @@ from ..db import get_db
 from ..jobs import STATUS_LABELS, apply_status, log
 from ..licensing import assert_active_jobs_still_covered, check, normalize_license
 from ..models import ACTIVE_ASSIGNED, AuditLog, Job, License, Service, Technician, User, new_token, utcnow
+from .. import push
 from ..notify import send_assignment_messages
 from ..routers.public import create_job, set_address
 from ..schemas import (
+    PushEndpointIn, PushSubIn,
     AssignIn, JobUpdateIn, LicenseIn, NoteIn, StaffJobIn, StatusIn,
     TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
 )
@@ -159,6 +161,7 @@ def assign(job_id: int, data: AssignIn, bg: BackgroundTasks,
     db.commit()
     if settings.whatsapp_mode == "twilio":
         bg.add_task(send_assignment_messages, job.id)
+    bg.add_task(push.notify_assignment, job.id)
     return detail(db, job)
 
 
@@ -232,6 +235,34 @@ def whatsapp_log(job_id: int, data: WhatsappLogIn, user: User = Depends(current_
     log(job, user.name, "whatsapp_manual", f"Opened WhatsApp to send the message to {who}.")
     db.commit()
     return detail(db, job)
+
+
+# ---------- Phone notifications for dispatchers ----------
+
+@router.post("/push")
+def dispatcher_subscribe(data: PushSubIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """This phone or computer wants a notification for every new request."""
+    from .tech import _extra_hosts
+    data.check_endpoint(_extra_hosts())
+    push.save_subscription(db, data.model_dump(), user_id=user.id, user_agent=request.headers.get("user-agent", ""))
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/push")
+def dispatcher_unsubscribe(data: PushEndpointIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from ..models import PushSubscription
+    row = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == data.endpoint,
+                                                   PushSubscription.user_id == user.id))
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/push/test")
+def dispatcher_push_test(user: User = Depends(current_user)):
+    return {"phones": push.send_test(user_id=user.id)}
 
 
 # ---------- Technicians ----------

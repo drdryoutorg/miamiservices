@@ -12,7 +12,7 @@ const KEY = "mr-demo-v5";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
-  address_strict: true, international_phones: false };
+  address_strict: true, international_phones: false, push_key: null }; // no phone notifications in the demo
 
 const SERVICES = [
   { code: "ac-repair", trade: "hvac", name_en: "AC not working / heating", name_es: "Aire acondicionado no funciona / calefacción" },
@@ -623,6 +623,12 @@ export const demoApi = {
     return techOut(t);
   }),
 
+  techPushSubscribe: () => run(() => ({ ok: true })),
+  techPushUnsubscribe: () => run(() => ({ ok: true })),
+  techPushTest: () => run(() => ({ phones: 0 })),
+  pushSubscribe: () => run(() => ({ ok: true })),
+  pushUnsubscribe: () => run(() => ({ ok: true })),
+  pushTest: () => run(() => ({ phones: 0 })),
   getTechJobs: (token) => run(() => {
     const t = db.technicians.find((x) => x.access_token === token);
     if (!t || !t.active) fail(404, "This link is no longer active. Ask dispatch for a new one.");

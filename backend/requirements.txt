@@ -11,3 +11,4 @@ PyJWT==2.10.1
 httpx==0.28.1
 pillow==11.0.0
 tzdata==2024.2
+pywebpush==2.0.3

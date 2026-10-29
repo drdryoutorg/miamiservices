@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Button, ErrorNote, Field, LangToggle, LinkButton, Spinner, Wordmark } from "../components/ui";
+import { Button, ErrorNote, Field, LangToggle, LinkButton, Spinner, Wordmark, Input, Textarea } from "../components/ui";
 import { Check, Phone, TradeIcon } from "../components/icons";
 import { useLang } from "../lib/i18n";
 import { href, navigate } from "../lib/router";
@@ -90,24 +90,26 @@ export default function RequestPage() {
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       {/* Brand panel */}
-      <section className="bg-night px-5 pb-8 pt-5 text-white sm:px-8 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:px-12 lg:py-10">
+      <section className="relative bg-night px-5 pb-10 pt-5 text-white sm:px-8 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:px-12 lg:py-10 lg:pr-16">
+        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-2 origin-left animate-draw-x bg-livery motion-reduce:animate-none lg:inset-y-0 lg:left-auto lg:right-0 lg:h-auto lg:w-3 lg:origin-top lg:animate-draw-y" />
         <div className="flex items-center justify-between gap-3">
           <Wordmark light />
           <div className="lg:hidden"><LangToggle lang={lang} setLang={setLang} dark /></div>
         </div>
-        <div className="mt-8 max-w-md lg:mt-auto">
-          <p className="flex items-center gap-2.5 text-[15px] font-medium text-white/85">
-            <span className="live-dot h-2.5 w-2.5 rounded-full bg-flare" aria-hidden="true" />
+        <div className="mt-8 max-w-md animate-settle motion-reduce:animate-none lg:mt-auto">
+          <p className="flex items-center gap-2.5 text-[15px] font-semibold text-white/85">
+            <span className="h-2.5 w-2.5 animate-live rounded-full bg-flare motion-reduce:animate-none" aria-hidden="true" />
             {t("open_now")}
           </p>
-          <h1 className="mt-3 font-cond text-[44px] font-bold leading-[0.95] tracking-tight sm:text-6xl">{t("req_title")}</h1>
-          <p className="mt-4 text-lg leading-relaxed text-white/80">{t("req_lead")}</p>
+          <h1 className="mt-4 font-cond text-[56px] font-extrabold leading-[0.88] sm:text-[72px] xl:text-[88px]">{t("req_title")}</h1>
+          <p className="mt-5 max-w-[34ch] text-lg leading-relaxed text-white/80">{t("req_lead")}</p>
         </div>
         {phone && (
           <div className="mt-8 max-w-md border-t border-white/15 pt-5 lg:mb-2 lg:mt-12">
             <p className="text-[15px] text-white/75">{t("emergency")}</p>
-            <a href={`tel:${phone}`} className="mt-2 inline-flex items-center gap-2 font-cond text-3xl font-bold hover:text-flare">
-              <Phone size={24} /> {prettyPhone(phone)}
+            <a href={`tel:${phone}`} className="mt-2 inline-flex items-center gap-3 font-cond text-[40px] font-extrabold leading-none hover:text-signal">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-flare"><Phone size={20} /></span>
+              {prettyPhone(phone)}
             </a>
           </div>
         )}
@@ -119,32 +121,32 @@ export default function RequestPage() {
           <div className="mb-6 hidden justify-end lg:flex"><LangToggle lang={lang} setLang={setLang} /></div>
 
           {done ? (
-            <div className="rounded-2xl border border-line bg-surface p-6 sm:p-8" aria-live="polite">
+            <div className="rounded-xl border-[1.5px] border-line bg-surface p-6 sm:p-8" aria-live="polite">
               <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-st-done/15 text-st-done"><Check size={30} /></span>
-              <h2 className="mt-4 font-cond text-4xl font-bold">{t("received")}</h2>
-              <p className="mt-3 font-cond text-5xl font-bold tracking-tight text-flare">{done.code}</p>
+              <h2 className="mt-4 font-cond text-5xl font-extrabold leading-none">{t("received")}</h2>
+              <p className="mt-4 inline-block rounded-md bg-ink px-3 py-1 font-cond text-5xl font-extrabold tabular-nums tracking-[0.01em] text-paper">{done.code}</p>
               <p className="mt-3 text-lg leading-relaxed text-muted">{t("received_body", { code: done.code })}</p>
               <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                <Button size="lg" variant="dark" onClick={() => navigate(href("track", done.tracking_token))}>{t("follow")}</Button>
+                <Button size="lg" variant="primary" onClick={() => navigate(href("track", done.tracking_token))}>{t("follow")}</Button>
                 <Button size="lg" variant="outline" onClick={() => { setDone(null); setForm(EMPTY); }}>{t("new_request")}</Button>
               </div>
             </div>
           ) : (
             <form onSubmit={submit} noValidate className="space-y-8">
               <fieldset>
-                <legend className="font-cond text-3xl font-bold">{t("what_service")}</legend>
+                <legend className="font-cond text-[40px] font-extrabold leading-none">{t("what_service")}</legend>
                 {!services.length && !failure && <div className="mt-4 text-muted"><Spinner /></div>}
                 <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="radiogroup" aria-describedby="service-error">
                   {services.map((s) => {
                     const selected = form.service_code === s.code;
                     return (
                       <label key={s.code}
-                        className={`flex min-h-[64px] cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 transition-colors ${
-                          selected ? "border-flare bg-flare/5" : "border-line bg-surface hover:border-ink/30"}`}>
+                        data-selected={selected}
+                        className="flex min-h-[64px] cursor-pointer items-center gap-3 rounded-lg border-[1.5px] border-line bg-surface py-3 pl-5 pr-4 shadow-[inset_0_0_0_rgb(var(--signal))] transition-[box-shadow,border-color,background-color] duration-200 ease-snap hover:border-ink/45 hover:shadow-[inset_4px_0_0_rgb(var(--signal))] motion-reduce:transition-none data-[selected=true]:border-ink data-[selected=true]:bg-signal/15 data-[selected=true]:shadow-[inset_6px_0_0_rgb(var(--signal))]">
                         <input type="radio" name="service" value={s.code} checked={selected} onChange={set("service_code")}
                           className="sr-only" data-invalid={errors.service_code ? "true" : undefined} />
-                        <span className={`shrink-0 ${selected ? "text-flare" : "text-ink/70"}`}><TradeIcon trade={s.trade} size={26} /></span>
-                        <span className="text-[17px] font-semibold leading-snug">{lang === "es" ? s.name_es : s.name_en}</span>
+                        <span className={`shrink-0 ${selected ? "text-ink" : "text-ink/70"}`}><TradeIcon trade={s.trade} size={26} /></span>
+                        <span className="text-[17px] font-bold leading-snug">{lang === "es" ? s.name_es : s.name_en}</span>
                       </label>
                     );
                   })}
@@ -153,22 +155,22 @@ export default function RequestPage() {
               </fieldset>
 
               <fieldset className="space-y-5">
-                <legend className="mb-4 font-cond text-3xl font-bold">{t("your_details")}</legend>
+                <legend className="mb-4 font-cond text-[40px] font-extrabold leading-none">{t("your_details")}</legend>
                 <Field label={t("name")} error={errors.name}>
-                  {(p) => <input {...p} className="field" autoComplete="name" value={form.name} onChange={set("name")} maxLength={120} />}
+                  {(p) => <Input {...p} autoComplete="name" value={form.name} onChange={set("name")} maxLength={120} />}
                 </Field>
                 <Field label={t("phone")} hint={t("phone_hint")} error={errors.phone}>
-                  {(p) => <input {...p} className="field" type="tel" inputMode="tel" autoComplete="tel" placeholder="305 234 5678" value={form.phone} onChange={set("phone")} maxLength={30} />}
+                  {(p) => <Input {...p} type="tel" inputMode="tel" autoComplete="tel" placeholder="305 234 5678" value={form.phone} onChange={set("phone")} maxLength={30} />}
                 </Field>
                 <Field label={t("street")} error={errors.street}>
-                  {(p) => <input {...p} className="field" autoComplete="address-line1" placeholder={t("street_ph")} value={form.street} onChange={set("street")} maxLength={200} />}
+                  {(p) => <Input {...p} autoComplete="address-line1" placeholder={t("street_ph")} value={form.street} onChange={set("street")} maxLength={200} />}
                 </Field>
-                <div className="grid grid-cols-[1fr_9rem] gap-3">
+                <div className="grid gap-5 sm:grid-cols-[1fr_8.5rem] sm:items-start sm:gap-3">
                   <Field label={t("unit")}>
-                    {(p) => <input {...p} className="field" autoComplete="address-line2" placeholder={t("unit_ph")} value={form.unit} onChange={set("unit")} maxLength={60} />}
+                    {(p) => <Input {...p} autoComplete="address-line2" placeholder={t("unit_ph")} value={form.unit} onChange={set("unit")} maxLength={60} />}
                   </Field>
                   <Field label={t("zip")} error={errors.zip_code}>
-                    {(p) => <input {...p} className="field" autoComplete="postal-code" inputMode="numeric" placeholder="33130" value={form.zip_code} onChange={set("zip_code")} maxLength={10} />}
+                    {(p) => <Input {...p} autoComplete="postal-code" inputMode="numeric" placeholder="33130" value={form.zip_code} onChange={set("zip_code")} maxLength={10} />}
                   </Field>
                 </div>
                 {addrIssue && (
@@ -188,7 +190,7 @@ export default function RequestPage() {
                   </div>
                 )}
                 <Field label={t("description")} error={errors.description}>
-                  {(p) => <textarea {...p} className="field min-h-[120px]" placeholder={t("description_ph")} value={form.description} onChange={set("description")} maxLength={2000} />}
+                  {(p) => <Textarea {...p} className="min-h-[120px]" placeholder={t("description_ph")} value={form.description} onChange={set("description")} maxLength={2000} />}
                 </Field>
                 {/* Honeypot: hidden from people, bots fill it in */}
                 <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">

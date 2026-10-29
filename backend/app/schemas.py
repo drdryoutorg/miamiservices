@@ -107,3 +107,31 @@ class VerifyIn(BaseModel):
 
 class TechStatusIn(BaseModel):
     status: Literal["en_route", "arrived", "done"]
+
+
+# Browsers' real push services. Anything else is refused, so a subscription can never make the
+# server send requests to an address of an attacker's choosing (or inside our own network).
+PUSH_HOSTS = (".push.apple.com", "fcm.googleapis.com", ".push.services.mozilla.com", ".notify.windows.com")
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=20, max_length=200)
+    auth: str = Field(min_length=8, max_length=100)
+
+
+class PushSubIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    keys: PushKeys
+
+    def check_endpoint(self, extra_hosts: tuple[str, ...] = ()) -> None:
+        from urllib.parse import urlparse
+        from fastapi import HTTPException
+        u = urlparse(self.endpoint)
+        host = (u.hostname or "").lower()
+        allowed = PUSH_HOSTS + extra_hosts
+        if u.scheme != "https" or not any(host == h.lstrip(".") or host.endswith(h) for h in allowed):
+            raise HTTPException(status_code=422, detail="Not a browser push address.")
+
+
+class PushEndpointIn(BaseModel):
+    endpoint: str = Field(max_length=1000)

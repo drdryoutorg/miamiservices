@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import { Avatar, Button, ErrorNote, STATUS_CLASSES } from "../../components/ui";
-import { Bell, BellOff, Plus, Search, TradeIcon } from "../../components/icons";
+import { Avatar, Button, ErrorNote, STATUS_CLASSES, Input } from "../../components/ui";
+import { Bell, BellOff, Plus, Search, Smartphone, TradeIcon } from "../../components/icons";
+import { DEMO } from "../../lib/router";
+import { currentSubscription, needsHomeScreen, pushSupported, setManifest, subscribe, unsubscribe } from "../../lib/push";
 import { STATUS, STATUS_ORDER, ago, minutesSince, tradeLabel } from "../../lib/format";
 import { store } from "../../lib/storage";
 import JobPanel from "./JobPanel";
@@ -33,9 +35,10 @@ function JobCard({ job, now, onOpen, isNew }) {
   const late = job.status === "new" && waiting >= WAIT_WARN_MIN;
   return (
     <button onClick={() => onOpen(job.id)}
-      className={`block w-full rounded-xl border bg-surface p-3 text-left transition-colors hover:border-ink/40 ${late ? "border-flare" : "border-line"} ${isNew ? "just-arrived" : ""}`}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="font-cond text-lg font-bold">{job.code}</span>
+      style={{ "--edge": `var(--st-${job.status})` }}
+      className={`block w-full rounded-md border-[1.5px] bg-surface py-3 pl-5 pr-3 text-left shadow-[inset_6px_0_0_rgb(var(--edge))] transition-[box-shadow,border-color,background-color] duration-200 ease-snap hover:shadow-[inset_11px_0_0_rgb(var(--edge))] active:bg-ink/[0.03] motion-reduce:transition-none ${late ? "border-flare" : "border-line hover:border-ink/35"} ${isNew ? "animate-arrive motion-reduce:animate-none" : ""}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="font-cond text-[26px] font-extrabold leading-none tabular-nums tracking-[0.01em]">{job.code}</span>
         <span className={`text-sm tabular-nums ${late ? "font-semibold text-flare" : "text-muted"}`}>
           {job.status === "new" ? (late ? `Waiting ${waiting} min` : ago(job.created_at, now)) : ago(job.updated_at, now)}
         </span>
@@ -92,6 +95,47 @@ export default function Board({ onAuthError }) {
   const [freshIds, setFreshIds] = useState(new Set());
   const [now, setNow] = useState(Date.now());
   const [phoneTab, setPhoneTab] = useState("new"); // which status the phone layout shows
+  const [pushKey, setPushKey] = useState(null);
+  const [pushOn, setPushOn] = useState(false);
+  const [pushNote, setPushNote] = useState("");
+
+  useEffect(() => {
+    if (!DEMO) setManifest("/manifest-dispatch.webmanifest");
+    api.getConfig().then((c) => setPushKey(c.push_key || null)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!pushKey || !pushSupported() || needsHomeScreen()) return;
+    currentSubscription().then((sub) => {
+      if (sub) {
+        api.pushSubscribe(sub.toJSON()).catch(() => {});
+        setPushOn(true);
+      }
+    }).catch(() => {});
+  }, [pushKey]);
+
+  async function togglePush() {
+    setPushNote("");
+    if (needsHomeScreen()) {
+      setPushNote("On iPhone: tap Share, then Add to Home Screen, and open Dispatch from your Home Screen to turn on phone alerts.");
+      return;
+    }
+    try {
+      if (pushOn) {
+        const endpoint = await unsubscribe();
+        if (endpoint) await api.pushUnsubscribe(endpoint);
+        setPushOn(false);
+        setPushNote("Phone alerts are off on this device.");
+      } else {
+        await api.pushSubscribe(await subscribe(pushKey));
+        setPushOn(true);
+        setPushNote("Phone alerts are on: a notification for every new request, even with the board closed.");
+      }
+    } catch (e) {
+      setPushNote(e.code === "blocked"
+        ? "Notifications are blocked for this site. Allow them in the browser or phone settings, then try again."
+        : e.code === "dismissed" ? "Notifications weren't allowed. Click again and choose Allow." : "Couldn't change phone alerts. Try again.");
+    }
+  }
   const known = useRef(null);
   const soundRef = useRef(sound);
   soundRef.current = sound;
@@ -159,7 +203,7 @@ export default function Board({ onAuthError }) {
         <label className="relative min-w-[200px] flex-1 sm:max-w-sm">
           <span className="sr-only">Search jobs</span>
           <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input className="field !min-h-[2.75rem] !pl-10 !text-[15px]" placeholder="Search name, phone, address or MR-number"
+          <Input size="sm" className="pl-10" placeholder="Search name, phone, address or MR-number"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
         <div className="ml-auto flex items-center gap-2">
@@ -167,8 +211,16 @@ export default function Board({ onAuthError }) {
             {sound ? <Bell size={18} /> : <BellOff size={18} />}
             <span className="hidden sm:inline">{sound ? "Sound on" : "Sound off"}</span>
           </Button>
+          {pushKey && pushSupported() && (
+            <Button variant="outline" onClick={togglePush} aria-pressed={pushOn} title="Notifications for new requests on this device">
+              <Smartphone size={18} />
+              <span className="hidden sm:inline">{pushOn ? "Phone alerts on" : "Phone alerts"}</span>
+            </Button>
+          )}
+          {pushOn && <Button variant="ghost" size="sm" onClick={() => api.pushTest().then(() => setPushNote("Test sent. It should arrive in a few seconds."))}>Test</Button>}
           <Button onClick={() => setCreating(true)}><Plus size={18} /> New phone job</Button>
         </div>
+        {pushNote && <p role="status" className="w-full text-sm font-semibold text-muted">{pushNote}</p>}
       </div>
 
       {error && <div className="px-4 pt-4 sm:px-6"><ErrorNote>{error}</ErrorNote></div>}
@@ -185,7 +237,7 @@ export default function Board({ onAuthError }) {
             const active = phoneTab === status;
             return (
               <button key={status} role="tab" aria-selected={active} onClick={() => setPhoneTab(status)}
-                className={`flex h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-[15px] font-semibold ${active ? "border-ink bg-ink text-paper" : "border-line bg-surface"}`}>
+                className={`flex h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-[15px] font-bold transition-colors duration-200 ${active ? "border-ink bg-ink text-paper" : "border-line bg-surface"}`}>
                 {STATUS[status].label}
                 <span className={`rounded-full px-1.5 text-sm ${active ? "bg-paper/20" : `${c.soft} ${c.text}`}`}>{columns[status].length}</span>
               </button>
@@ -204,15 +256,17 @@ export default function Board({ onAuthError }) {
 
       ) : (
       /* Tablets and computers: all statuses side by side */
-      <div className="overflow-x-auto">
-        <div className="grid min-w-[1180px] grid-cols-6 gap-3 px-4 py-4 sm:px-6">
+      <div>
+        <div className="grid grid-cols-3 gap-x-4 gap-y-6 px-4 py-5 sm:px-6 min-[1500px]:grid-cols-6">
           {STATUS_ORDER.map((status) => {
             const list = columns[status];
             const c = STATUS_CLASSES[status];
             return (
               <section key={status} className="min-w-0" aria-label={STATUS[status].label}>
-                <h2 className={`mb-2 flex items-center justify-between border-t-4 pt-2 ${c.border}`}>
-                  <span className="font-cond text-xl font-bold">{STATUS[status].label}</span>
+                <h2 className="mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-cond text-[26px] font-extrabold leading-none">
+                    <span className={`h-3 w-3 rounded-sm ${c.bg}`} aria-hidden="true" />{STATUS[status].label}
+                  </span>
                   <span className={`rounded-full px-2 text-sm font-semibold ${c.soft} ${c.text}`}>{list.length}</span>
                 </h2>
                 <div className="space-y-2">

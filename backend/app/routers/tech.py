@@ -3,7 +3,8 @@
 from datetime import timedelta
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -11,7 +12,8 @@ from ..config import settings
 from ..db import get_db
 from ..jobs import STATUS_LABELS, TECH_NEXT, apply_status, log
 from ..models import ACTIVE_ASSIGNED, Job, Technician, utcnow
-from ..schemas import TechStatusIn
+from .. import push
+from ..schemas import PushEndpointIn, PushSubIn, TechStatusIn
 from ..serializers import iso, photo_url, service_out
 
 router = APIRouter(prefix="/api/tech", tags=["technician"])
@@ -79,3 +81,58 @@ def update_status(token: str, job_id: int, data: TechStatusIn, db: Session = Dep
     log(job, tech.name, "status", f"Technician: {STATUS_LABELS[data.status]}.")
     db.commit()
     return tech_job(job)
+
+
+def _extra_hosts() -> tuple[str, ...]:
+    return tuple(h.strip() for h in settings.push_test_hosts.split(",") if h.strip())
+
+
+@router.post("/{token}/push")
+def tech_subscribe(token: str, data: PushSubIn, request: Request, db: Session = Depends(get_db)):
+    """This phone wants notifications for this technician's new jobs."""
+    tech = tech_from_token(token, db)
+    data.check_endpoint(_extra_hosts())
+    push.save_subscription(db, data.model_dump(), technician_id=tech.id,
+                           user_agent=request.headers.get("user-agent", ""))
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/{token}/push")
+def tech_unsubscribe(token: str, data: PushEndpointIn, db: Session = Depends(get_db)):
+    tech = tech_from_token(token, db)
+    from ..models import PushSubscription
+    row = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == data.endpoint,
+                                                   PushSubscription.technician_id == tech.id))
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/{token}/push/test")
+def tech_push_test(token: str, db: Session = Depends(get_db)):
+    tech = tech_from_token(token, db)
+    return {"phones": push.send_test(technician_id=tech.id)}
+
+
+@router.get("/{token}/manifest.webmanifest")
+def tech_manifest(token: str, db: Session = Depends(get_db)):
+    """Lets the technician add their own jobs page to the Home Screen (needed for iPhone notifications)."""
+    tech_from_token(token, db)
+    return JSONResponse(
+        {
+            "name": "Miami Rescue 24/7: my jobs",
+            "short_name": "My jobs",
+            "start_url": f"/t/{token}",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#171B21",
+            "theme_color": "#171B21",
+            "icons": [
+                {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            ],
+        },
+        media_type="application/manifest+json",
+    )

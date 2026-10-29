@@ -1,5 +1,5 @@
 {
- "ran_at": "2026-10-28T23:54:08.111Z",
+ "ran_at": "2026-10-29T10:05:25.120Z",
  "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py (census.gov isn't reachable from the sandbox).",
  "summary": {
   "pass": 85,
@@ -10,37 +10,37 @@
   {
    "id": "P1",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "P2",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "P3",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "P4",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "P5",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "P6",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "P7",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "P8",
@@ -295,12 +295,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC3188656 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC4253282 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC1526483"
+   "got": "Saved as EC9887431"
   },
   {
    "id": "LC7",
@@ -315,12 +315,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC5405924 expired on 2026-10-25."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC5305816 expired on 2026-10-26."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC7581265 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC3943295 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -375,12 +375,12 @@
   {
    "id": "AS2",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "AS3",
    "status": "pass",
-   "got": "Refused: Enter a real US phone number, for example 305 123 4567."
+   "got": "Refused: Enter a real US phone number, for example 305 234 5678."
   },
   {
    "id": "AS4",
@@ -434,8 +434,8 @@
   }
  ],
  "pytest": {
-  "total": 75,
-  "passed": 75,
+  "total": 83,
+  "passed": 83,
   "tests": [
    {
     "file": "test_licenses",
@@ -625,6 +625,46 @@
    {
     "file": "test_pilot",
     "name": "test_editing_address_rechecks_it",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_technician_gets_a_real_encrypted_notification_on_assign",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_dispatchers_get_new_requests",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_only_real_push_services_are_accepted",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_gone_phones_are_removed",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_unsubscribe_and_wrong_link",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_push_off_without_keys",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_home_screen_manifest_opens_the_technicians_own_page",
+    "status": "pass"
+   },
+   {
+    "file": "test_push",
+    "name": "test_generate_keys_command_makes_working_keys",
     "status": "pass"
    },
    {

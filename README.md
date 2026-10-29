@@ -235,10 +235,9 @@ WAL archiving would close that to seconds; it is worth adding when the platform 
   board open in a tab at night, and click the page once after opening it so the browser allows sound.
 - A New request that has waited 10 minutes or more is flagged in orange.
 - On a phone, the board shows one status at a time, with tabs (New, Assigned, …) and their counts.
-- **Technicians are alerted to new jobs** in two ways. While their page is open (after they tap
-  **Turn on new-job alerts** once), it beeps, vibrates and shows a banner within 15 seconds of the
-  assignment. When the page is closed, the WhatsApp message is the alert: tap **Send job to …** in
-  manual mode, or it goes automatically once Twilio is on.
+- **Technicians are alerted to new jobs** three ways: a phone notification even with the page closed
+  (see Phone notifications), a beep, vibration and banner while the page is open, and the WhatsApp
+  message (tap **Send job to …** in manual mode; automatic once Twilio is on).
 - The WhatsApp buttons open the WhatsApp **app** with the message ready. On a computer without the app,
   use the **WhatsApp Web** link under the button.
 - Phone calls can be entered with **New phone job**.
@@ -256,12 +255,76 @@ the copy in `frontend/src/api/demo.js` so the clickable demo matches (production
 Edit `backend/app/data/services.json` (English and Spanish names, and the trade each belongs to), then
 redeploy. Removed services disappear from the form but old jobs keep them.
 
+## Phone notifications
+
+Technicians get a notification for every job assigned to them, and dispatchers can get one for every
+new request, **even with the page closed**. It's Web Push: free, no Twilio, no app store.
+
+**Turn it on (once, on the server):**
+```bash
+docker compose exec api python -m app.cli generate-push-keys   # prints two lines
+# paste them into .env, then:
+docker compose up -d
+```
+Keep `VAPID_PRIVATE_KEY` secret. If the keys ever change, everyone has to turn notifications on again.
+
+**Technicians:** open their job link and tap **Turn on job alerts**, then allow notifications.
+- **Android:** that's all.
+- **iPhone (iOS 16.4 or newer):** Apple only allows notifications for pages added to the Home Screen.
+  The page shows the steps: Share, Add to Home Screen, then open **My jobs** from the Home Screen and turn
+  alerts on there. The Home Screen icon opens that technician's own jobs.
+
+**Dispatchers:** on the board, **Phone alerts** turns on notifications for new requests on that device
+(phone or computer). On iPhone, add the board to the Home Screen first.
+
+Notes:
+- Each phone can **Send a test**. Turning alerts off removes that phone.
+- Phones that uninstall or block notifications are cleaned up automatically.
+- Only real browser push services (Apple, Google, Mozilla, Microsoft) are accepted as notification
+  addresses, so a subscription can't be used to make the server contact anything else.
+- Phones can delay notifications in battery-saving or Focus modes. For a job that needs a reply, the
+  WhatsApp message (and a call) is still the backup.
+
 ## WhatsApp
 
 The pilot starts in manual mode (pre-filled WhatsApp buttons). To make it automatic through Twilio,
 with delivery reports and customer replies on the dispatch board, follow
 [docs/twilio-setup.md](docs/twilio-setup.md). The template texts are in
 [docs/whatsapp-templates.md](docs/whatsapp-templates.md).
+
+## Design
+
+The look is taken from the trade itself: rescue vehicles, safety gear and road signage.
+
+| Color | Hex | Its one job |
+|---|---|---|
+| Asphalt | `#171B21` | Text, the header and brand panels |
+| Hi-vis amber | `#FFB81C` | Anything you press to act (always with asphalt text) |
+| Rescue red | `#D92D20` | Emergency signals: new requests, the live dot, the logo, errors |
+| Biscayne aqua | `#0A848A` | "On the way", links |
+| Concrete | `#ECEEF1` | Page background |
+
+- **Type:** Big Shoulders Display (from Chicago's street signage) for headlines and job numbers;
+  Overpass (from US highway-sign lettering) for everything else. Both are bundled with the app
+  (`frontend/src/fonts.js`), so nothing loads from Google.
+- **The signature:** the red-and-white chevron band from the back of a rescue vehicle, used only on the
+  brand panels and under the dispatch header. Keep it there; it works because it's rare.
+- **Job cards are work-order tickets:** a status-colored edge, the job number large.
+- **Corners:** tickets 6px, buttons 8px, panels 12px, pop-up sheets 16px.
+- **Interaction:** one easing curve (`ease-snap`) and short durations everywhere.
+  Buttons have a raised bottom edge and press flat; ticket edges widen on hover; service tiles preview
+  their amber selected bar; sheets slide in from where they live; the request page has one load moment
+  (the chevron band draws in, the headline settles). All motion stops for "reduce motion".
+- **Dark mode** follows the device setting (the night shift); every color has a dark version in
+  `frontend/tailwind.config.js`.
+- **No hand-written CSS.** Everything is Tailwind classes. `frontend/src/index.css` holds only the three
+  `@tailwind` lines; the theme lives in `frontend/tailwind.config.js`: colors (as variables, so one class
+  such as `bg-paper` works in light and dark), fonts, the `bg-livery` chevron, the `ease-snap` curve,
+  and the `animate-…` animations. Form fields are the `Input`, `Textarea` and `Select` components in
+  `components/ui.jsx`. Build new cards and screens from these classes; add a token to the config rather
+  than writing CSS.
+- **Layouts:** phones get one column (the board shows one status at a time with tabs); tablets and
+  laptops get a 3-column board; screens 1500px and wider show all six statuses side by side.
 
 ## Testing
 

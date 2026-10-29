@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { Button, ErrorNote, Field, Modal, Spinner } from "../../components/ui";
+import { Button, ErrorNote, Field, Modal, Spinner, Input, Textarea, Select } from "../../components/ui";
 
 const EMPTY = { name: "", phone: "", street: "", unit: "", zip_code: "", service_code: "", description: "", language: "en", dispatcher_notes: "" };
 
@@ -8,31 +8,31 @@ export function JobFields({ form, setForm, services, hideNotes = false }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Customer name">{(p) => <input {...p} className="field" value={form.name} onChange={set("name")} />}</Field>
-      <Field label="Phone">{(p) => <input {...p} className="field" type="tel" value={form.phone} onChange={set("phone")} placeholder="305 234 5678" />}</Field>
-      <Field label="Street address" className="sm:col-span-2">{(p) => <input {...p} className="field" value={form.street} onChange={set("street")} placeholder="123 SW 8th St" />}</Field>
-      <Field label="Apartment or unit">{(p) => <input {...p} className="field" value={form.unit} onChange={set("unit")} placeholder="Optional" />}</Field>
-      <Field label="ZIP code" hint="Checked against the service area and the address database.">{(p) => <input {...p} className="field" inputMode="numeric" value={form.zip_code} onChange={set("zip_code")} placeholder="33130" />}</Field>
+      <Field label="Customer name">{(p) => <Input {...p} value={form.name} onChange={set("name")} />}</Field>
+      <Field label="Phone">{(p) => <Input {...p} type="tel" value={form.phone} onChange={set("phone")} placeholder="305 234 5678" />}</Field>
+      <Field label="Street address" className="sm:col-span-2">{(p) => <Input {...p} value={form.street} onChange={set("street")} placeholder="123 SW 8th St" />}</Field>
+      <Field label="Apartment or unit">{(p) => <Input {...p} value={form.unit} onChange={set("unit")} placeholder="Optional" />}</Field>
+      <Field label="ZIP code" hint="Checked against the service area and the address database.">{(p) => <Input {...p} inputMode="numeric" value={form.zip_code} onChange={set("zip_code")} placeholder="33130" />}</Field>
       <Field label="Service">
         {(p) => (
-          <select {...p} className="field" value={form.service_code} onChange={set("service_code")}>
+          <Select {...p} value={form.service_code} onChange={set("service_code")}>
             <option value="">Choose…</option>
             {services.map((s) => <option key={s.code} value={s.code}>{s.name_en}</option>)}
-          </select>
+          </Select>
         )}
       </Field>
       <Field label="Customer language" hint="Used for the WhatsApp message and tracking page.">
         {(p) => (
-          <select {...p} className="field" value={form.language} onChange={set("language")}>
+          <Select {...p} value={form.language} onChange={set("language")}>
             <option value="en">English</option>
             <option value="es">Spanish</option>
-          </select>
+          </Select>
         )}
       </Field>
-      <Field label="What the customer said" className="sm:col-span-2">{(p) => <textarea {...p} className="field min-h-[90px]" value={form.description} onChange={set("description")} />}</Field>
+      <Field label="What the customer said" className="sm:col-span-2">{(p) => <Textarea {...p} className="min-h-[90px]" value={form.description} onChange={set("description")} />}</Field>
       {!hideNotes && (
         <Field label="Notes for the technician" hint="Gate codes, parking, pets. The technician sees this." className="sm:col-span-2">
-          {(p) => <textarea {...p} className="field min-h-[70px]" value={form.dispatcher_notes} onChange={set("dispatcher_notes")} />}
+          {(p) => <Textarea {...p} className="min-h-[70px]" value={form.dispatcher_notes} onChange={set("dispatcher_notes")} />}
         </Field>
       )}
     </div>

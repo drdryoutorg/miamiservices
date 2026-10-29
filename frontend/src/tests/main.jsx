@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import "../fonts";
 import "../index.css";
 import { demoApi, resetDemo, setDemoDelay, setDemoTestPhones } from "../api/demo";
 import { Wordmark } from "../components/ui";

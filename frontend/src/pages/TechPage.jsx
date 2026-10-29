@@ -5,8 +5,11 @@ import { Phone, Pin, TradeIcon } from "../components/icons";
 import { useLang } from "../lib/i18n";
 import { isIOS, prettyPhone, timeOf } from "../lib/format";
 import { store } from "../lib/storage";
+import { DEMO } from "../lib/router";
+import { currentSubscription, needsHomeScreen, pushSupported, subscribe, unsubscribe, setManifest } from "../lib/push";
 
-const NEXT_STYLE = { en_route: "tide", arrived: "dark", done: "primary" };
+// Amber always means "press this to act"; the label says which step it is.
+const NEXT_STYLE = { en_route: "primary", arrived: "primary", done: "primary" };
 
 export default function TechPage({ token }) {
   const { lang, setLang, t } = useLang();
@@ -20,6 +23,26 @@ export default function TechPage({ token }) {
   const [alertsOn, setAlertsOn] = useState(store.get("mr-tech-alerts") === "on");
   const [arrived, setArrived] = useState([]); // new jobs not yet acknowledged
   const audio = useRef(null);
+  const [pushKey, setPushKey] = useState(null);
+  const [push, setPush] = useState("checking"); // checking | off | on | home | unsupported
+  const [pushMsg, setPushMsg] = useState("");
+  const canPush = !!pushKey && pushSupported();
+
+  useEffect(() => {
+    if (!DEMO) setManifest(`/api/tech/${token}/manifest.webmanifest`);
+    api.getConfig().then((c) => setPushKey(c.push_key || null)).catch(() => {});
+  }, [token]);
+  useEffect(() => {
+    if (!pushKey) { setPush("unsupported"); return; }
+    if (needsHomeScreen()) { setPush("home"); return; }
+    if (!pushSupported()) { setPush("unsupported"); return; }
+    currentSubscription().then(async (sub) => {
+      if (sub) {
+        await api.techPushSubscribe(token, sub.toJSON()).catch(() => {}); // make sure the server has it
+        setPush("on");
+      } else setPush("off");
+    }).catch(() => setPush("off"));
+  }, [pushKey, token]);
   const alertsRef = useRef(alertsOn);
   alertsRef.current = alertsOn;
 
@@ -46,12 +69,30 @@ export default function TechPage({ token }) {
       osc.stop(ctx.currentTime + offset + 0.24);
     });
   };
-  const enableAlerts = () => {
+  const enableAlerts = async () => {
     unlockSound();
     store.set("mr-tech-alerts", "on");
     setAlertsOn(true);
     chime();
     navigator.vibrate?.(200);
+    if (!canPush || push === "home") return;
+    setPushMsg("");
+    try {
+      const sub = await subscribe(pushKey);
+      await api.techPushSubscribe(token, sub);
+      setPush("on");
+    } catch (e) {
+      setPushMsg(t(e.code === "blocked" ? "push_blocked" : e.code === "dismissed" ? "push_dismissed" : "push_failed"));
+    }
+  };
+  const disablePush = async () => {
+    const endpoint = await unsubscribe().catch(() => null);
+    if (endpoint) await api.techPushUnsubscribe(token, endpoint).catch(() => {});
+    setPush("off");
+  };
+  const testPush = async () => {
+    setPushMsg("");
+    await api.techPushTest(token).then(() => setPushMsg(t("push_test_sent"))).catch(() => setPushMsg(t("push_failed")));
   };
   useEffect(() => {
     if (!alertsOn) return undefined;
@@ -120,7 +161,7 @@ export default function TechPage({ token }) {
           <div className="flex min-w-0 items-center gap-3">
             {data && <Avatar src={data.technician.photo_url} name={data.technician.name} size={40} />}
             <div className="min-w-0">
-              <p className="truncate font-cond text-xl font-bold leading-tight">{data?.technician.name ?? "Miami Rescue 24/7"}</p>
+              <p className="truncate font-cond text-[26px] font-extrabold leading-none">{data?.technician.name ?? "Miami Rescue 24/7"}</p>
               <p className="text-sm text-muted">{t("your_jobs")}</p>
             </div>
           </div>
@@ -131,36 +172,60 @@ export default function TechPage({ token }) {
       <main className="mx-auto max-w-lg space-y-4 px-4 pt-4">
         {!data && !error && <div className="py-16 text-center text-muted"><Spinner /></div>}
         {error && (
-          <div className="rounded-2xl border border-line bg-surface p-5">
+          <div className="rounded-xl border border-line bg-surface p-5">
             <p className="text-lg">{t(error)}</p>
             {error !== "link_inactive" && <Button className="mt-4" variant="outline" onClick={load}>{t("retry")}</Button>}
           </div>
         )}
         {!!arrived.length && (
-          <div role="alert" className="flex items-center gap-3 rounded-2xl bg-flare px-4 py-3 text-white">
+          <div role="alert" className="flex items-center gap-3 rounded-xl bg-flare px-4 py-3 text-white">
             <p className="flex-1 text-lg font-bold">
               {arrived.length === 1 ? t("new_job", { code: arrived[0] }) : t("new_jobs", { n: arrived.length })}
             </p>
             <button onClick={() => setArrived([])} className="h-11 rounded-lg bg-white/20 px-4 font-semibold">{t("got_it")}</button>
           </div>
         )}
-        {data && !alertsOn && (
-          <div className="rounded-2xl border border-line bg-surface p-4">
-            <Button size="lg" variant="tide" className="w-full" onClick={enableAlerts}>{t("alerts_off")}</Button>
-            <p className="mt-2 text-sm text-muted">{t("alerts_hint")}</p>
+        {data && push === "home" && (
+          <div className="rounded-xl border-[1.5px] border-line bg-surface p-4">
+            <p className="font-cond text-[26px] font-extrabold leading-none">{t("push_home_title")}</p>
+            <ol className="mt-3 space-y-1.5 text-[15px]">
+              {["push_home_1", "push_home_2", "push_home_3"].map((k, i) => (
+                <li key={k} className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-sm font-bold text-paper">{i + 1}</span>
+                  <span>{t(k)}</span>
+                </li>
+              ))}
+            </ol>
+            {!alertsOn && <Button size="md" variant="outline" className="mt-4 w-full" onClick={enableAlerts}>{t("alerts_off")}</Button>}
           </div>
         )}
-        {data && alertsOn && <p className="text-center text-sm text-muted">{t("alerts_on")}</p>}
+        {data && push !== "home" && push !== "checking" && (push === "on" ? (
+          <div className="rounded-xl border-[1.5px] border-line bg-surface p-4">
+            <p className="text-[15px] font-semibold">{t("push_on")}</p>
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" variant="outline" onClick={testPush}>{t("push_test")}</Button>
+              <Button size="sm" variant="ghost" onClick={disablePush}>{t("push_stop")}</Button>
+            </div>
+          </div>
+        ) : !alertsOn || (canPush && push === "off") ? (
+          <div className="rounded-xl border-[1.5px] border-line bg-surface p-4">
+            <Button size="lg" variant="dark" className="w-full" onClick={enableAlerts}>{canPush ? t("push_off_btn") : t("alerts_off")}</Button>
+            <p className="mt-2 text-sm text-muted">{canPush ? t("push_hint") : t("alerts_hint")}</p>
+          </div>
+        ) : (
+          <p className="text-center text-sm text-muted">{t("alerts_on")}</p>
+        ))}
+        {pushMsg && <p className="text-center text-sm font-semibold text-muted" role="status">{pushMsg}</p>}
         <ErrorNote>{actionError}</ErrorNote>
 
         {data && !open.length && (
-          <div className="rounded-2xl border border-dashed border-line px-5 py-10 text-center text-lg text-muted">{t("no_jobs")}</div>
+          <div className="rounded-xl border border-dashed border-line px-5 py-10 text-center text-lg text-muted">{t("no_jobs")}</div>
         )}
 
         {open.map((job) => (
-          <article key={job.id} className={`overflow-hidden rounded-2xl border border-line bg-surface ${fresh.has(job.id) ? "just-arrived" : ""}`}>
+          <article key={job.id} className={`overflow-hidden rounded-xl border border-line bg-surface ${fresh.has(job.id) ? "animate-arrive motion-reduce:animate-none" : ""}`}>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <span className="font-cond text-xl font-bold">{job.code}</span>
+              <span className="font-cond text-[28px] font-extrabold leading-none tabular-nums tracking-[0.01em]">{job.code}</span>
               <StatusPill status={job.status} label={label(job.status)} />
             </div>
             <div className="space-y-4 p-4">
@@ -209,8 +274,8 @@ export default function TechPage({ token }) {
 
         {!!closed.length && (
           <section>
-            <h2 className="mb-2 mt-6 font-cond text-xl font-bold text-muted">{t("completed_today")}</h2>
-            <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
+            <h2 className="mb-2 mt-6 font-cond text-[26px] font-extrabold text-muted">{t("completed_today")}</h2>
+            <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
               {closed.map((j) => (
                 <li key={j.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <span className="min-w-0"><span className="font-semibold">{j.code}</span> <span className="text-muted">{j.address}</span></span>
