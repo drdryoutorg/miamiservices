@@ -197,7 +197,7 @@ export function ConfirmWithPassword({ open, title, message, confirmLabel = "Dele
 // ---------- Navigation ----------
 export function Tabs({ tabs, value, onChange, label }) {
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={label}>
+    <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={label}>
       {tabs.map((t) => {
         const active = t.id === value;
         return (

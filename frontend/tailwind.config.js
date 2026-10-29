@@ -90,7 +90,15 @@ export default {
     },
   },
   plugins: [
-    plugin(({ addBase }) => {
+    plugin(({ addBase, addUtilities }) => {
+      addUtilities({
+        // A tab strip scrolls sideways when it doesn't fit, but the scrollbar is only noise.
+        // Hiding it also removes the vertical one the browser adds alongside it: asking for
+        // overflow on one axis makes the other "auto" too, and the tabs sit 1px proud of the
+        // strip, which is enough to draw arrows next to them.
+        ".no-scrollbar": { scrollbarWidth: "none", msOverflowStyle: "none" },
+        ".no-scrollbar::-webkit-scrollbar": { display: "none" },
+      });
       addBase({
         ":root": { ...light, colorScheme: "light" },
         "@media (prefers-color-scheme: dark)": {
