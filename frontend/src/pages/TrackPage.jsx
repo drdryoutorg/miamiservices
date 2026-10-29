@@ -36,12 +36,11 @@ export default function TrackPage({ token }) {
 
   return (
     <div className="min-h-screen">
-      <header className="bg-night text-white">
+      <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3 px-5 py-4">
-          <Wordmark light />
-          <LangToggle lang={lang} setLang={setLang} dark />
+          <Wordmark />
+          <LangToggle lang={lang} setLang={setLang} />
         </div>
-        <div aria-hidden="true" className="h-1.5 bg-livery" />
       </header>
 
       <main className="mx-auto max-w-lg px-5 pb-12 pt-6" aria-live="polite">
@@ -56,7 +55,7 @@ export default function TrackPage({ token }) {
         {data && (
           <>
             <p className="text-[15px] font-medium text-muted">{t("request_no", { code: data.code })}</p>
-            <h1 className="mt-1 font-cond text-[48px] font-extrabold leading-[0.95]">
+            <h1 className="mt-1 text-[30px] font-bold leading-tight tracking-tight">
               {t(`head_${data.status}`, { name: tech?.name?.split(" ")[0] ?? "" })}
             </h1>
             {data.status === "new" && <p className="mt-3 text-lg text-muted">{t("sub_new")}</p>}
@@ -64,10 +63,10 @@ export default function TrackPage({ token }) {
 
             {tech && data.status !== "cancelled" && (
               <section className="mt-6 flex items-center gap-4 rounded-xl border border-line bg-surface p-4" aria-label={t("your_tech")}>
-                <Avatar src={tech.photo_url} name={tech.name} size={84} />
+                <Avatar src={tech.photo_url} name={tech.name} size={64} />
                 <div className="min-w-0">
                   <p className="text-sm text-muted">{t("your_tech")}</p>
-                  <p className="font-cond text-[34px] font-extrabold leading-none">{tech.name}</p>
+                  <p className="text-xl font-bold">{tech.name}</p>
                   <p className="mt-1 inline-flex items-center gap-1.5 text-[15px] font-medium text-tide">
                     <TradeIcon trade={data.trade} size={18} /> {tradeLabel(data.trade, lang)}
                   </p>
@@ -90,7 +89,7 @@ export default function TrackPage({ token }) {
                         <span className={`absolute left-[13px] top-7 h-[calc(100%-1.25rem)] w-0.5 ${i < reached ? "bg-tide" : "bg-line"}`} aria-hidden="true" />
                       )}
                       <span className={`relative z-[1] mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${
-                        isCurrent ? "border-ink bg-signal" : isDone ? "border-tide bg-tide" : "border-line bg-surface"}`} aria-hidden="true">
+                        isCurrent ? "border-flare bg-flare" : isDone ? "border-tide bg-tide" : "border-line bg-surface"}`} aria-hidden="true">
                         {isDone && <span className={`h-2.5 w-2.5 rounded-full ${isCurrent ? "bg-[#171B21]" : "bg-white"}`} />}
                       </span>
                       <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3">

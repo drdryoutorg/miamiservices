@@ -58,5 +58,13 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def confirm_password(user: User, password: str, request) -> None:
+    """Second check before deleting anything: the logged-in person types their password again."""
+    from .ratelimit import limit
+    limit(request, f"confirm-{user.id}", 8, 600, "Too many attempts. Wait 10 minutes and try again.")
+    if not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=403, detail="That password isn't right.")
+
+
 def current_owner(user: User = Depends(current_user)) -> User:
     return require_owner_role(user)

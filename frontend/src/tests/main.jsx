@@ -24,7 +24,7 @@ function Result({ r }) {
   if (!r) return <span className="text-sm text-muted">Not run yet</span>;
   return (
     <div>
-      <span className={`inline-block rounded-full px-2 py-0.5 font-cond text-[15px] font-bold ${BADGE[r.status]}`}>{LABEL[r.status]}</span>
+      <span className={`inline-block rounded-full px-2 py-0.5 text-[15px] font-bold ${BADGE[r.status]}`}>{LABEL[r.status]}</span>
       <p className={`mt-1 break-words text-sm ${r.status === "fail" ? "font-medium text-danger" : "text-muted"}`}>{r.got}</p>
     </div>
   );
@@ -35,11 +35,11 @@ function Tally({ title, sub, counts, total }) {
     <div className="rounded-2xl border border-line bg-surface p-4">
       <p className="text-sm font-semibold text-muted">{title}</p>
       {counts ? (
-        <p className="mt-1 font-cond text-4xl font-bold tabular-nums">
+        <p className="mt-1 text-4xl font-bold tabular-nums">
           <span className={counts.fail ? "text-danger" : "text-st-done"}>{counts.pass}</span>
           <span className="text-2xl text-muted">/{total}</span>
         </p>
-      ) : <p className="mt-1 font-cond text-3xl font-bold text-muted">Not run</p>}
+      ) : <p className="mt-1 text-3xl font-bold text-muted">Not run</p>}
       <p className="mt-1 text-sm text-muted">{sub}</p>
     </div>
   );
@@ -66,6 +66,7 @@ function App() {
     const ctx = {
       env: "demo",
       api: demoApi,
+      ownerPassword: DEMO_LOGIN[1],
       realPhoneRules: async (fn) => {
         setDemoTestPhones(false);
         try { return await fn(); } finally { setDemoTestPhones(true); }
@@ -108,7 +109,7 @@ function App() {
 
       <main className="mx-auto max-w-6xl px-4 sm:px-6">
         <section className="py-6">
-          <h1 className="font-cond text-4xl font-bold">Does every rule work as expected?</h1>
+          <h1 className="text-4xl font-bold">Does every rule work as expected?</h1>
           <p className="mt-2 max-w-3xl text-[17px] leading-relaxed text-muted">
             {CASES.length} checks covering the request form, service area, address lookup, tracking page, logins,
             the license rule and its tricks, assignment, the technician view and dispatcher actions. Each one runs
@@ -137,14 +138,14 @@ function App() {
           if (!rows.length) return null;
           return (
             <section key={section} className="mb-6">
-              <h2 className="mb-2 font-cond text-2xl font-bold">{section}</h2>
+              <h2 className="mb-2 text-2xl font-bold">{section}</h2>
               <div className="overflow-hidden rounded-2xl border border-line bg-surface">
                 <div className="hidden grid-cols-[3.5rem_minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)] gap-4 border-b border-line px-4 py-2 text-sm font-semibold text-muted md:grid">
                   <span>#</span><span>Tried / should happen</span><span>This browser</span><span>Real server</span>
                 </div>
                 {rows.map((c) => (
                   <div key={c.id} className={`grid gap-2 border-b border-line px-4 py-3 last:border-0 md:grid-cols-[3.5rem_minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)] md:gap-4 ${differs(c) ? "bg-st-arrived/10" : ""}`}>
-                    <span className="font-cond text-lg font-bold text-muted">{c.id}</span>
+                    <span className="text-lg font-bold text-muted">{c.id}</span>
                     <div>
                       <p className="font-semibold">{c.name}</p>
                       <p className="text-sm text-muted">Should: {c.expect}</p>
@@ -161,7 +162,7 @@ function App() {
 
         {server.pytest && (
           <details className="mt-8 rounded-2xl border border-line bg-surface p-4">
-            <summary className="cursor-pointer font-cond text-xl font-bold">Backend unit tests: {server.pytest.passed}/{server.pytest.total} passed</summary>
+            <summary className="cursor-pointer text-xl font-bold">Backend unit tests: {server.pytest.passed}/{server.pytest.total} passed</summary>
             <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
               {server.pytest.tests.map((tc) => (
                 <li key={`${tc.file}.${tc.name}`} className="flex gap-2">

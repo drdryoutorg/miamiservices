@@ -161,7 +161,7 @@ export default function TechPage({ token }) {
           <div className="flex min-w-0 items-center gap-3">
             {data && <Avatar src={data.technician.photo_url} name={data.technician.name} size={40} />}
             <div className="min-w-0">
-              <p className="truncate font-cond text-[26px] font-extrabold leading-none">{data?.technician.name ?? "Miami Rescue 24/7"}</p>
+              <p className="truncate text-lg font-bold leading-tight">{data?.technician.name ?? "Miami Rescue 24/7"}</p>
               <p className="text-sm text-muted">{t("your_jobs")}</p>
             </div>
           </div>
@@ -186,8 +186,8 @@ export default function TechPage({ token }) {
           </div>
         )}
         {data && push === "home" && (
-          <div className="rounded-xl border-[1.5px] border-line bg-surface p-4">
-            <p className="font-cond text-[26px] font-extrabold leading-none">{t("push_home_title")}</p>
+          <div className="rounded-xl border border-line bg-surface p-4">
+            <p className="text-lg font-bold">{t("push_home_title")}</p>
             <ol className="mt-3 space-y-1.5 text-[15px]">
               {["push_home_1", "push_home_2", "push_home_3"].map((k, i) => (
                 <li key={k} className="flex gap-3">
@@ -200,7 +200,7 @@ export default function TechPage({ token }) {
           </div>
         )}
         {data && push !== "home" && push !== "checking" && (push === "on" ? (
-          <div className="rounded-xl border-[1.5px] border-line bg-surface p-4">
+          <div className="rounded-xl border border-line bg-surface p-4">
             <p className="text-[15px] font-semibold">{t("push_on")}</p>
             <div className="mt-3 flex gap-2">
               <Button size="sm" variant="outline" onClick={testPush}>{t("push_test")}</Button>
@@ -208,7 +208,7 @@ export default function TechPage({ token }) {
             </div>
           </div>
         ) : !alertsOn || (canPush && push === "off") ? (
-          <div className="rounded-xl border-[1.5px] border-line bg-surface p-4">
+          <div className="rounded-xl border border-line bg-surface p-4">
             <Button size="lg" variant="dark" className="w-full" onClick={enableAlerts}>{canPush ? t("push_off_btn") : t("alerts_off")}</Button>
             <p className="mt-2 text-sm text-muted">{canPush ? t("push_hint") : t("alerts_hint")}</p>
           </div>
@@ -225,7 +225,7 @@ export default function TechPage({ token }) {
         {open.map((job) => (
           <article key={job.id} className={`overflow-hidden rounded-xl border border-line bg-surface ${fresh.has(job.id) ? "animate-arrive motion-reduce:animate-none" : ""}`}>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <span className="font-cond text-[28px] font-extrabold leading-none tabular-nums tracking-[0.01em]">{job.code}</span>
+              <span className="text-lg font-bold tabular-nums">{job.code}</span>
               <StatusPill status={job.status} label={label(job.status)} />
             </div>
             <div className="space-y-4 p-4">
@@ -233,7 +233,7 @@ export default function TechPage({ token }) {
                 <p className="flex items-center gap-2 text-[15px] font-semibold text-tide">
                   <TradeIcon trade={job.trade} size={18} /> {lang === "es" ? job.service.name_es : job.service.name_en}
                 </p>
-                <p className="mt-2 text-2xl font-semibold leading-snug">{job.address}</p>
+                <p className="mt-2 text-xl font-semibold leading-snug">{job.address}</p>
                 <p className="mt-1 text-[17px] text-muted">{job.customer_name}</p>
               </div>
 
@@ -250,8 +250,8 @@ export default function TechPage({ token }) {
               )}
 
               {job.dispatcher_notes && (
-                <div className="rounded-lg bg-flare/10 px-4 py-3">
-                  <p className="text-sm font-semibold text-flare">{t("dispatch_notes")}</p>
+                <div className="rounded-lg bg-ink/[0.05] px-4 py-3">
+                  <p className="text-sm font-semibold text-muted">{t("dispatch_notes")}</p>
                   <p className="mt-0.5 whitespace-pre-line text-[17px]">{job.dispatcher_notes}</p>
                 </div>
               )}
@@ -274,7 +274,7 @@ export default function TechPage({ token }) {
 
         {!!closed.length && (
           <section>
-            <h2 className="mb-2 mt-6 font-cond text-[26px] font-extrabold text-muted">{t("completed_today")}</h2>
+            <h2 className="mb-2 mt-6 text-sm font-semibold text-muted">{t("completed_today")}</h2>
             <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
               {closed.map((j) => (
                 <li key={j.id} className="flex items-center justify-between gap-3 px-4 py-3">

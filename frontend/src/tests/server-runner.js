@@ -37,6 +37,8 @@ export async function runAgainstServer({ base, owner, coordinator, onResult }) {
     return await runCases(CASES, {
       env: "server",
       api: httpApi,
+      ownerPassword: owner.password,
+      coordinatorPassword: coordinator.password,
       anonymous: (fn) => swap("anon", fn),
       asCoordinator: (fn) => swap("coordinator", fn),
       setIp: (value) => { ip = value; },

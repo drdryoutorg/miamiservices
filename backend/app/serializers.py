@@ -49,6 +49,14 @@ def tech_out(t: Technician, active_jobs: int = 0) -> dict:
     }
 
 
+def job_tech(j: Job) -> dict | None:
+    if j.technician:
+        return tech_summary(j.technician)
+    if j.technician_name:  # the technician was deleted; the job keeps their name
+        return {"id": None, "name": j.technician_name, "phone": None, "trades": [], "photo_url": None, "removed": True}
+    return None
+
+
 def job_out(j: Job) -> dict:
     return {
         "id": j.id,
@@ -72,7 +80,7 @@ def job_out(j: Job) -> dict:
         "dispatcher_notes": j.dispatcher_notes,
         "cancel_reason": j.cancel_reason,
         "notify_problem": j.notify_problem,
-        "technician": tech_summary(j.technician),
+        "technician": job_tech(j),
         "tracking_url": tracking_url(j),
         "created_at": iso(j.created_at),
         "updated_at": iso(j.updated_at),

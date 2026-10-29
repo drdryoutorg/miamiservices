@@ -9,9 +9,10 @@ PENDING="$BACKUP_DIR/.pending"              # encrypted copies waiting to go off
 
 # Every table a complete dump must carry. Add to this list when the schema gains a table.
 EXPECTED_TABLES="alembic_version users services technicians licenses jobs job_events audit_log push_subscriptions"
-# Rows in these tables are never deleted by the app (jobs, their history, the license audit trail), so a restore with fewer than last time
-# means data went missing somewhere.
-GROWING_TABLES="jobs job_events audit_log"
+# The audit trail is never deleted by the app, so a restore with fewer rows than last time means data
+# went missing. (Jobs and technicians are not watched: the owner can delete cancelled jobs and
+# deactivated technicians, and every deletion is recorded in the audit trail.)
+GROWING_TABLES="audit_log"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') backup: $*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }

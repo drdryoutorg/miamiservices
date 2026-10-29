@@ -1,8 +1,8 @@
 {
- "ran_at": "2026-10-29T10:05:25.120Z",
+ "ran_at": "2026-10-29T12:03:43.828Z",
  "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py (census.gov isn't reachable from the sandbox).",
  "summary": {
-  "pass": 85,
+  "pass": 89,
   "fail": 0,
   "skip": 0
  },
@@ -295,12 +295,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC4253282 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC2705248 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC9887431"
+   "got": "Saved as EC7445306"
   },
   {
    "id": "LC7",
@@ -315,12 +315,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC5305816 expired on 2026-10-26."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC3171448 expired on 2026-10-26."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC3943295 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC6170130 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -431,12 +431,62 @@
    "id": "DI3",
    "status": "pass",
    "got": "Refused: This job is closed. Reopen it before assigning."
+  },
+  {
+   "id": "DEL1",
+   "status": "pass",
+   "got": "Refused: We couldn't find this request."
+  },
+  {
+   "id": "DEL2",
+   "status": "pass",
+   "got": "Refused: Only cancelled jobs can be deleted."
+  },
+  {
+   "id": "DEL3",
+   "status": "pass",
+   "got": "Deleted; MR-1046 still shows Tech DEL3-1"
+  },
+  {
+   "id": "DEL4",
+   "status": "pass",
+   "got": "Refused: Only the owner account can do this."
   }
  ],
  "pytest": {
-  "total": 83,
-  "passed": 83,
+  "total": 89,
+  "passed": 89,
   "tests": [
+   {
+    "file": "test_deleting",
+    "name": "test_owner_deletes_cancelled_job_with_password",
+    "status": "pass"
+   },
+   {
+    "file": "test_deleting",
+    "name": "test_only_cancelled_jobs_can_be_deleted",
+    "status": "pass"
+   },
+   {
+    "file": "test_deleting",
+    "name": "test_coordinator_cannot_delete",
+    "status": "pass"
+   },
+   {
+    "file": "test_deleting",
+    "name": "test_technician_must_be_deactivated_first",
+    "status": "pass"
+   },
+   {
+    "file": "test_deleting",
+    "name": "test_deleting_technician_keeps_their_name_on_past_jobs",
+    "status": "pass"
+   },
+   {
+    "file": "test_deleting",
+    "name": "test_wrong_passwords_are_rate_limited",
+    "status": "pass"
+   },
    {
     "file": "test_licenses",
     "name": "test_unverified_license_blocks_until_owner_verifies",

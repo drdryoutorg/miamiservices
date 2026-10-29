@@ -122,7 +122,9 @@ def track(token: str, db: Session = Depends(get_db)):
         "service": service_out(job.service),
         "trade": job.trade,
         "customer_first_name": job.customer_name.split(" ")[0],
-        "technician": {"name": tech.name, "trades": tech.trades or [], "photo_url": photo_url(tech)} if tech else None,
+        "technician": ({"name": tech.name, "trades": tech.trades or [], "photo_url": photo_url(tech)} if tech
+                       else {"name": job.technician_name, "trades": [], "photo_url": None}
+                       if job.status != "new" and job.technician_name else None),
         "created_at": iso(job.created_at),
         "assigned_at": iso(job.assigned_at),
         "en_route_at": iso(job.en_route_at),

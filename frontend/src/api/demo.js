@@ -8,7 +8,7 @@ import { ApiError } from "./error";
 import { store } from "../lib/storage";
 import { LICENSED_TRADES, TRADES, todayMiami, tradeLabel } from "../lib/format";
 
-const KEY = "mr-demo-v5";
+const KEY = "mr-demo-v6";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
@@ -100,6 +100,7 @@ function seed() {
     };
     if (techId) {
       j.technician_id = techId;
+      j.technician_name = techs.find((t) => t.id === techId).name;
       const steps = FLOW.slice(1, FLOW.indexOf(status) + 1);
       steps.forEach((st, i) => { j[`${st}_at`] = isoAgo(minutes - 4 - i * 9); });
       j.status = status;
@@ -272,11 +273,16 @@ function licenseOut(l) {
   return { ...l, expired: days < 0, expires_soon: days >= 0 && days <= 30 };
 }
 const techSummary = (t) => (t ? { id: t.id, name: t.name, phone: t.phone, trades: t.trades, photo_url: t.photo_url } : null);
+function jobTech(j) {
+  const t = techById(j.technician_id);
+  if (t) return techSummary(t);
+  return j.technician_name ? { id: null, name: j.technician_name, phone: null, trades: [], photo_url: null, removed: true } : null;
+}
 const techOut = (t) => ({ ...techSummary(t), active: t.active, licenses: t.licenses.map(licenseOut), link: techUrl(t.access_token), active_jobs: activeCount(t.id) });
 
 function jobOut(j) {
   const { events, tracking_token, service_code, technician_id, ...rest } = j;
-  return { ...clone(rest), service: serviceOf(service_code), technician: techSummary(techById(technician_id)), tracking_url: trackingUrl(j) };
+  return { ...clone(rest), service: serviceOf(service_code), technician: jobTech(j), tracking_url: trackingUrl(j) };
 }
 
 function manualLinks(j) {
@@ -301,6 +307,12 @@ function detail(j) {
   return { ...jobOut(j), events: clone(j.events), candidates, whatsapp: manualLinks(j), whatsapp_mode: "manual" };
 }
 
+function ownerWithPassword(password) {
+  const u = requireSession();
+  if (u.role !== "owner") fail(403, "Only the owner account can do this.");
+  if (password !== "pilot2026") fail(403, "That password isn't right.");
+  return u;
+}
 function requireSession() {
   if (!db.session) fail(401, "Log in to continue.");
   return db.session;
@@ -476,6 +488,7 @@ export const demoApi = {
     if (r.needs_confirm && !allowMismatch) fail(409, `${r.reason} Confirm to assign anyway.`);
     const prev = techById(j.technician_id);
     j.technician_id = tech.id;
+    j.technician_name = tech.name;
     applyStatus(j, "assigned");
     let text = `Assigned to ${tech.name}`;
     if (prev && prev.id !== tech.id) text += ` (reassigned from ${prev.name})`;
@@ -489,6 +502,7 @@ export const demoApi = {
     if (!ACTIVE.includes(j.status)) fail(409, "Only open, assigned jobs can be unassigned.");
     const name = techById(j.technician_id)?.name ?? "technician";
     j.technician_id = null;
+    j.technician_name = null;
     applyStatus(j, "new");
     log(j, u.name, "unassigned", `Removed ${name}. Job is back to New.`);
     return detail(j);
@@ -596,6 +610,24 @@ export const demoApi = {
     assertActiveJobsCovered(t);
     audit(u, "license_changed", t, `Changed ${before} → ${describeLicense(l)}. Needs verifying again.`);
     return techOut(t);
+  }),
+  deleteJob: (id, password) => run(() => {
+    const u = ownerWithPassword(password);
+    const j = getJob(id);
+    if (j.status !== "cancelled") fail(409, "Only cancelled jobs can be deleted.");
+    db.audit = db.audit || [];
+    db.audit.push({ at: now(), actor: u.name, action: "job_deleted", technician_id: null, detail: `Deleted cancelled job ${j.code} (${j.customer_name}, ${j.address}).` });
+    db.jobs = db.jobs.filter((x) => x.id !== j.id);
+    return { ok: true };
+  }),
+  deleteTechnician: (id, password) => run(() => {
+    const u = ownerWithPassword(password);
+    const t = getTech(id);
+    if (t.active) fail(409, "Deactivate the technician first.");
+    audit(u, "tech_deleted", t, `Deleted ${t.name} (${t.phone}) with ${t.licenses.length} license(s).`);
+    db.jobs.forEach((j) => { if (j.technician_id === t.id) j.technician_id = null; });
+    db.technicians = db.technicians.filter((x) => x.id !== t.id);
+    return { ok: true };
   }),
   verifyLicense: (techId, licId) => run(() => {
     const u = requireSession();

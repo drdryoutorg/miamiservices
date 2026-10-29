@@ -137,6 +137,8 @@ class Job(Base):
     technician_id: Mapped[int | None] = mapped_column(
         ForeignKey("technicians.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # Kept so a job still shows who worked it after that technician is deleted.
+    technician_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     dispatcher_notes: Mapped[str] = mapped_column(Text, default="")
     cancel_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # Set when a WhatsApp message failed or wasn't delivered; cleared by the dispatcher.

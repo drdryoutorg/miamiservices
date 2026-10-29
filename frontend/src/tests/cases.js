@@ -564,4 +564,47 @@ export const CASES = [
       return t.rejects(t.api.assignJob(job.id, tech.id), /closed/);
     },
   },
+
+  // ---------------------------------------------------------------- Deleting
+  {
+    id: "DEL1", section: "Deleting", name: "Delete a cancelled job: wrong password, then the right one",
+    expect: "Wrong password refused; right password deletes it and its tracking link stops working",
+    run: async (t) => {
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.setJobStatus(job.id, "cancelled", "test"));
+      await t.rejects(t.api.deleteJob(job.id, "wrong-password"), /403|password isn't right/);
+      await t.accepts(t.api.deleteJob(job.id, t.ownerPassword));
+      await t.rejects(t.api.getJob(job.id), /404|not found/);
+      return t.rejects(t.api.getTracking(tokenOf(job.tracking_url)), /404|couldn't find/);
+    },
+  },
+  {
+    id: "DEL2", section: "Deleting", name: "Delete a job that isn't cancelled", expect: "Refused: only cancelled jobs can be deleted",
+    run: async (t) => t.rejects(t.api.deleteJob((await phoneJob(t, "mold")).id, t.ownerPassword), /Only cancelled/),
+  },
+  {
+    id: "DEL3", section: "Deleting", name: "Delete a technician: active first, then deactivated",
+    expect: "Refused while active; deleted once deactivated; their past job keeps their name",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await t.accepts(t.api.setJobStatus(job.id, "done"));
+      await t.rejects(t.api.deleteTechnician(tech.id, t.ownerPassword), /Deactivate/);
+      await t.accepts(t.api.updateTechnician(tech.id, { active: false }));
+      await t.accepts(t.api.deleteTechnician(tech.id, t.ownerPassword));
+      const d = await t.accepts(t.api.getJob(job.id));
+      t.ok(d.technician?.name === tech.name && d.technician?.removed, `Job shows: ${JSON.stringify(d.technician)}`);
+      return `Deleted; ${job.code} still shows ${tech.name}`;
+    },
+  },
+  {
+    id: "DEL4", section: "Deleting", name: "Coordinator tries to delete a cancelled job", expect: "Refused: only the owner can delete",
+    only: ["server"], skipWhy: "The demo has only the owner login",
+    run: async (t) => {
+      const job = await phoneJob(t, "mold");
+      await t.accepts(t.api.setJobStatus(job.id, "cancelled", "test"));
+      return t.asCoordinator(() => t.rejects(t.api.deleteJob(job.id, t.coordinatorPassword), /403|Only the owner/));
+    },
+  },
 ];

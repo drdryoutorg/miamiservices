@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import { Avatar, Button, ErrorNote, STATUS_CLASSES, Input } from "../../components/ui";
-import { Bell, BellOff, Plus, Search, Smartphone, TradeIcon } from "../../components/icons";
+import { Avatar, Button, ConfirmWithPassword, Empty, ErrorNote, Input, StatusPill, Tabs } from "../../components/ui";
+import { Bell, BellOff, Plus, Search, Smartphone, Trash, TradeIcon } from "../../components/icons";
+import { ago, minutesSince, timeOf, tradeLabel } from "../../lib/format";
 import { DEMO } from "../../lib/router";
-import { currentSubscription, needsHomeScreen, pushSupported, setManifest, subscribe, unsubscribe } from "../../lib/push";
-import { STATUS, STATUS_ORDER, ago, minutesSince, tradeLabel } from "../../lib/format";
 import { store } from "../../lib/storage";
+import { currentSubscription, needsHomeScreen, pushSupported, setManifest, subscribe, unsubscribe } from "../../lib/push";
+import AssignDialog from "./AssignDialog";
 import JobPanel from "./JobPanel";
 import NewJobModal from "./NewJobModal";
 
-const WAIT_WARN_MIN = 10; // a New request waiting this long gets flagged
+const WAIT_WARN_MIN = 10; // a request waiting this long is flagged
+const IN_PROGRESS = ["assigned", "en_route", "arrived"];
 
 function beep() {
   try {
@@ -30,130 +32,152 @@ function beep() {
   } catch { /* sound not available */ }
 }
 
-function JobCard({ job, now, onOpen, isNew }) {
-  const waiting = job.status === "new" ? minutesSince(job.created_at, now) : 0;
-  const late = job.status === "new" && waiting >= WAIT_WARN_MIN;
-  return (
-    <button onClick={() => onOpen(job.id)}
-      style={{ "--edge": `var(--st-${job.status})` }}
-      className={`block w-full rounded-md border-[1.5px] bg-surface py-3 pl-5 pr-3 text-left shadow-[inset_6px_0_0_rgb(var(--edge))] transition-[box-shadow,border-color,background-color] duration-200 ease-snap hover:shadow-[inset_11px_0_0_rgb(var(--edge))] active:bg-ink/[0.03] motion-reduce:transition-none ${late ? "border-flare" : "border-line hover:border-ink/35"} ${isNew ? "animate-arrive motion-reduce:animate-none" : ""}`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <span className="font-cond text-[26px] font-extrabold leading-none tabular-nums tracking-[0.01em]">{job.code}</span>
-        <span className={`text-sm tabular-nums ${late ? "font-semibold text-flare" : "text-muted"}`}>
-          {job.status === "new" ? (late ? `Waiting ${waiting} min` : ago(job.created_at, now)) : ago(job.updated_at, now)}
-        </span>
-      </div>
-      <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-tide">
-        <TradeIcon trade={job.trade} size={16} /> {tradeLabel(job.trade)}
-        {job.source === "phone" && <span className="ml-1 rounded bg-ink/5 px-1.5 text-xs font-medium text-muted">phone</span>}
-        {job.language === "es" && <span className="rounded bg-ink/5 px-1.5 text-xs font-medium text-muted">ES</span>}
-      </p>
-      <p className="mt-1.5 font-semibold leading-snug">{job.customer_name}</p>
-      <p className="line-clamp-2 text-sm text-muted">{job.address}</p>
-      {job.notify_problem && (
-        <p className="mt-1.5 rounded-md bg-danger/10 px-2 py-1 text-xs font-semibold text-danger">{job.notify_problem}</p>
-      )}
-      {job.address_verified !== true && (
-        <p className={`mt-1 text-xs font-semibold ${job.address_verified === false ? "text-danger" : "text-st-arrived"}`}>
-          {job.address_verified === false ? "Address not found: confirm by phone" : "Address not checked"}
-        </p>
-      )}
-      {(job.address_note || "").includes("outside the service area") && (
-        <p className="mt-1 text-xs font-semibold text-danger">Outside service area</p>
-      )}
-      {job.technician && (
-        <p className="mt-2 flex items-center gap-2 border-t border-line pt-2 text-sm font-medium">
-          <Avatar src={job.technician.photo_url} name={job.technician.name} size={24} /> {job.technician.name}
-        </p>
-      )}
-    </button>
-  );
-}
-
-// True on phone-width screens; follows rotation and window resizing.
-function useIsPhone() {
-  const query = "(max-width: 767px)";
-  const [isPhone, setIsPhone] = useState(() => window.matchMedia(query).matches);
+function useIsWide() {
+  const query = "(min-width: 900px)";
+  const [wide, setWide] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const mq = window.matchMedia(query);
-    const update = () => setIsPhone(mq.matches);
+    const update = () => setWide(mq.matches);
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
-  return isPhone;
+  return wide;
 }
 
-export default function Board({ onAuthError }) {
-  const isPhone = useIsPhone();
+// What the right-hand side of a row shows: the next thing to do, or where the job stands.
+function RowEnd({ job, now, onAssign, onDelete, canDelete }) {
+  if (job.status === "new") {
+    return <Button size="sm" onClick={(e) => { e.stopPropagation(); onAssign(job); }}>Assign</Button>;
+  }
+  if (job.status === "cancelled" && canDelete) {
+    return (
+      <div className="flex items-center gap-2">
+        <StatusPill status="cancelled" />
+        <button onClick={(e) => { e.stopPropagation(); onDelete(job); }} aria-label={`Delete ${job.code}`}
+          className="rounded-lg p-2 text-muted transition-colors hover:bg-danger/[0.08] hover:text-danger"><Trash size={18} /></button>
+      </div>
+    );
+  }
+  return <StatusPill status={job.status} />;
+}
+
+function Waiting({ job, now }) {
+  const m = minutesSince(job.created_at, now);
+  const late = m >= WAIT_WARN_MIN;
+  return (
+    <span className={`block text-sm ${late ? "font-semibold text-flare" : "text-muted"}`}>
+      {late ? `Waiting ${m} min` : ago(job.created_at, now)}
+    </span>
+  );
+}
+
+function TechCell({ tech }) {
+  if (!tech) return <span className="text-sm text-muted">Not assigned</span>;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Avatar src={tech.photo_url} name={tech.name} size={26} />
+      <span className="truncate text-[15px]">{tech.name}</span>
+    </span>
+  );
+}
+
+function JobTable({ jobs, now, onOpen, onAssign, onDelete, canDelete }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="grid grid-cols-[7.5rem_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_9.5rem] gap-5 border-b border-line bg-ink/[0.02] px-5 py-3 text-sm font-medium text-muted">
+        <span>Job</span><span>Customer</span><span>Service</span><span>Technician</span><span className="text-right">Status</span>
+      </div>
+      {jobs.map((j) => (
+        <div key={j.id} onClick={() => onOpen(j.id)}
+          className="grid cursor-pointer grid-cols-[7.5rem_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_9.5rem] items-center gap-5 border-b border-line px-5 py-4 transition-colors duration-150 last:border-0 hover:bg-ink/[0.025]">
+          <div>
+            <button className="block font-semibold tabular-nums hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(j.id); }} aria-label={`Open ${j.code}`}>{j.code}</button>
+            {j.status === "new" ? <Waiting job={j} now={now} /> : <p className="text-sm text-muted">{timeOf(j.updated_at)}</p>}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate font-medium">{j.customer_name}</p>
+            <p className="truncate text-sm text-muted">{j.address}</p>
+          </div>
+          <p className="flex min-w-0 items-center gap-2 text-[15px]">
+            <TradeIcon trade={j.trade} size={18} className="shrink-0 text-muted" />
+            <span className="truncate">{tradeLabel(j.trade)}</span>
+          </p>
+          <TechCell tech={j.technician} />
+          <div className="flex justify-end"><RowEnd job={j} now={now} onAssign={onAssign} onDelete={onDelete} canDelete={canDelete} /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function JobCards({ jobs, now, onOpen, onAssign, onDelete, canDelete }) {
+  return (
+    <ul className="space-y-3">
+      {jobs.map((j) => (
+        <li key={j.id}>
+          <div onClick={() => onOpen(j.id)}
+            className="cursor-pointer rounded-xl border border-line bg-surface p-4 transition-colors duration-150 active:bg-ink/[0.03]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <button className="font-semibold tabular-nums" onClick={(e) => { e.stopPropagation(); onOpen(j.id); }} aria-label={`Open ${j.code}`}>{j.code}</button>
+                <p className="mt-0.5 truncate font-medium">{j.customer_name}</p>
+              </div>
+              {j.status === "new" ? <Waiting job={j} now={now} /> : <StatusPill status={j.status} />}
+            </div>
+            <p className="mt-2 text-sm text-muted">{j.address}</p>
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <p className="flex min-w-0 items-center gap-2 text-sm">
+                <TradeIcon trade={j.trade} size={16} className="shrink-0 text-muted" />
+                <span className="truncate">{tradeLabel(j.trade)}</span>
+              </p>
+              {j.status === "new" ? null : j.status === "cancelled" && canDelete ? (
+                <button onClick={(e) => { e.stopPropagation(); onDelete(j); }} aria-label={`Delete ${j.code}`}
+                  className="rounded-lg p-2 text-muted hover:text-danger"><Trash size={18} /></button>
+              ) : <TechCell tech={j.technician} />}
+            </div>
+            {j.status === "new" && (
+              <Button className="mt-4 w-full" onClick={(e) => { e.stopPropagation(); onAssign(j); }}>Assign technician</Button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function Board({ onAuthError, user }) {
+  const wide = useIsWide();
   const [jobs, setJobs] = useState(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState("new");
   const [openId, setOpenId] = useState(null);
+  const [assigning, setAssigning] = useState(null);
+  const [deleting, setDeleting] = useState(null);
   const [creating, setCreating] = useState(false);
   const [sound, setSound] = useState(store.get("mr-sound") !== "off");
   const [unseen, setUnseen] = useState(0);
-  const [freshIds, setFreshIds] = useState(new Set());
   const [now, setNow] = useState(Date.now());
-  const [phoneTab, setPhoneTab] = useState("new"); // which status the phone layout shows
   const [pushKey, setPushKey] = useState(null);
   const [pushOn, setPushOn] = useState(false);
-  const [pushNote, setPushNote] = useState("");
-
-  useEffect(() => {
-    if (!DEMO) setManifest("/manifest-dispatch.webmanifest");
-    api.getConfig().then((c) => setPushKey(c.push_key || null)).catch(() => {});
-  }, []);
-  useEffect(() => {
-    if (!pushKey || !pushSupported() || needsHomeScreen()) return;
-    currentSubscription().then((sub) => {
-      if (sub) {
-        api.pushSubscribe(sub.toJSON()).catch(() => {});
-        setPushOn(true);
-      }
-    }).catch(() => {});
-  }, [pushKey]);
-
-  async function togglePush() {
-    setPushNote("");
-    if (needsHomeScreen()) {
-      setPushNote("On iPhone: tap Share, then Add to Home Screen, and open Dispatch from your Home Screen to turn on phone alerts.");
-      return;
-    }
-    try {
-      if (pushOn) {
-        const endpoint = await unsubscribe();
-        if (endpoint) await api.pushUnsubscribe(endpoint);
-        setPushOn(false);
-        setPushNote("Phone alerts are off on this device.");
-      } else {
-        await api.pushSubscribe(await subscribe(pushKey));
-        setPushOn(true);
-        setPushNote("Phone alerts are on: a notification for every new request, even with the board closed.");
-      }
-    } catch (e) {
-      setPushNote(e.code === "blocked"
-        ? "Notifications are blocked for this site. Allow them in the browser or phone settings, then try again."
-        : e.code === "dismissed" ? "Notifications weren't allowed. Click again and choose Allow." : "Couldn't change phone alerts. Try again.");
-    }
-  }
+  const [note, setNote] = useState("");
   const known = useRef(null);
   const soundRef = useRef(sound);
   soundRef.current = sound;
+  const canDelete = user?.role === "owner";
 
   const load = useCallback(async () => {
     try {
       const rows = await api.listJobs(query.trim() ? { q: query.trim() } : { days: 2 });
       if (!query.trim()) {
-        const ids = new Set(rows.map((j) => j.id));
         if (known.current) {
           const arrivals = rows.filter((j) => j.status === "new" && !known.current.has(j.id));
           if (arrivals.length) {
             setUnseen((n) => n + arrivals.length);
-            setFreshIds(new Set(arrivals.map((j) => j.id)));
             if (soundRef.current) beep();
           }
         }
-        known.current = new Set([...(known.current ?? []), ...ids]);
+        known.current = new Set([...(known.current ?? []), ...rows.map((j) => j.id)]);
       }
       setJobs(rows);
       setError("");
@@ -172,7 +196,6 @@ export default function Board({ onAuthError }) {
     const timer = setInterval(load, 10000);
     return () => clearInterval(timer);
   }, [load]);
-
   useEffect(() => {
     document.title = unseen ? `(${unseen}) New request | Dispatch` : "Dispatch | Miami Rescue 24/7";
   }, [unseen]);
@@ -183,13 +206,39 @@ export default function Board({ onAuthError }) {
     return () => { window.removeEventListener("focus", clear); window.removeEventListener("pointerdown", clear); };
   }, []);
 
-  const columns = useMemo(() => {
-    const by = Object.fromEntries(STATUS_ORDER.map((s) => [s, []]));
-    (jobs ?? []).forEach((j) => by[j.status]?.push(j));
-    by.new.sort((a, b) => (a.created_at > b.created_at ? 1 : -1)); // oldest waiting first
-    return by;
-  }, [jobs]);
-
+  // Phone alerts for new requests (Web Push)
+  useEffect(() => {
+    if (!DEMO) setManifest("/manifest-dispatch.webmanifest");
+    api.getConfig().then((c) => setPushKey(c.push_key || null)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!pushKey || !pushSupported() || needsHomeScreen()) return;
+    currentSubscription().then((sub) => {
+      if (sub) { api.pushSubscribe(sub.toJSON()).catch(() => {}); setPushOn(true); }
+    }).catch(() => {});
+  }, [pushKey]);
+  async function togglePush() {
+    setNote("");
+    if (needsHomeScreen()) {
+      setNote("On iPhone: tap Share, then Add to Home Screen, and open Dispatch from your Home Screen to turn on phone alerts.");
+      return;
+    }
+    try {
+      if (pushOn) {
+        const endpoint = await unsubscribe();
+        if (endpoint) await api.pushUnsubscribe(endpoint);
+        setPushOn(false);
+        setNote("Phone alerts are off on this device.");
+      } else {
+        await api.pushSubscribe(await subscribe(pushKey));
+        setPushOn(true);
+        setNote("Phone alerts are on. You'll get a notification for every new request, even with this page closed.");
+      }
+    } catch (e) {
+      setNote(e.code === "blocked" ? "Notifications are blocked for this site. Allow them in your browser or phone settings."
+        : e.code === "dismissed" ? "Notifications weren't allowed. Try again and choose Allow." : "Couldn't change phone alerts. Try again.");
+    }
+  }
   const toggleSound = () => {
     const next = !sound;
     setSound(next);
@@ -197,95 +246,92 @@ export default function Board({ onAuthError }) {
     if (next) beep();
   };
 
+  const groups = useMemo(() => {
+    const all = jobs ?? [];
+    return {
+      new: all.filter((j) => j.status === "new").sort((a, b) => (a.created_at > b.created_at ? 1 : -1)),
+      progress: all.filter((j) => IN_PROGRESS.includes(j.status)).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)),
+      closed: all.filter((j) => ["done", "cancelled"].includes(j.status)).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)),
+    };
+  }, [jobs]);
+
+  const searching = !!query.trim();
+  const shown = searching ? (jobs ?? []) : groups[tab];
+  const waiting = groups.new.length;
+  const List = wide ? JobTable : JobCards;
+  const empty = {
+    new: ["Nothing waiting", "New requests from the website and phone jobs appear here."],
+    progress: ["No jobs in progress", "Assigned jobs show here until they're done."],
+    closed: ["Nothing closed recently", "Completed and cancelled jobs from the last 2 days show here."],
+  }[tab];
+
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-3 sm:px-6">
-        <label className="relative min-w-[200px] flex-1 sm:max-w-sm">
-          <span className="sr-only">Search jobs</span>
-          <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <Input size="sm" className="pl-10" placeholder="Search name, phone, address or MR-number"
-            value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" onClick={toggleSound} aria-pressed={sound} title="Sound for new requests">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Jobs</h1>
+          <p className="mt-0.5 text-[15px] text-muted">
+            {jobs == null ? "Loading…" : waiting ? `${waiting} ${waiting === 1 ? "request needs" : "requests need"} a technician` : "Everything is assigned"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={toggleSound} aria-pressed={sound} title={sound ? "Sound is on for new requests" : "Sound is off"} aria-label={sound ? "Sound on" : "Sound off"} className="w-11 !px-0">
             {sound ? <Bell size={18} /> : <BellOff size={18} />}
-            <span className="hidden sm:inline">{sound ? "Sound on" : "Sound off"}</span>
           </Button>
           {pushKey && pushSupported() && (
-            <Button variant="outline" onClick={togglePush} aria-pressed={pushOn} title="Notifications for new requests on this device">
-              <Smartphone size={18} />
-              <span className="hidden sm:inline">{pushOn ? "Phone alerts on" : "Phone alerts"}</span>
+            <Button variant="secondary" onClick={togglePush} aria-pressed={pushOn} title="Notifications for new requests on this device">
+              <Smartphone size={18} /><span className="hidden sm:inline">{pushOn ? "Phone alerts on" : "Phone alerts"}</span>
             </Button>
           )}
-          {pushOn && <Button variant="ghost" size="sm" onClick={() => api.pushTest().then(() => setPushNote("Test sent. It should arrive in a few seconds."))}>Test</Button>}
-          <Button onClick={() => setCreating(true)}><Plus size={18} /> New phone job</Button>
+          <Button onClick={() => setCreating(true)}><Plus size={18} /> <span className="hidden sm:inline">New phone job</span><span className="sm:hidden">New</span></Button>
         </div>
-        {pushNote && <p role="status" className="w-full text-sm font-semibold text-muted">{pushNote}</p>}
       </div>
-
-      {error && <div className="px-4 pt-4 sm:px-6"><ErrorNote>{error}</ErrorNote></div>}
-      {query.trim() && jobs && (
-        <p className="px-4 pt-3 text-sm text-muted sm:px-6">{jobs.length} result{jobs.length === 1 ? "" : "s"} for “{query.trim()}”, including older jobs.</p>
+      {note && (
+        <p role="status" className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted">
+          {note}
+          {pushOn && <button className="font-semibold text-tide underline" onClick={() => api.pushTest().then(() => setNote("Test sent. It should arrive in a few seconds."))}>Send a test</button>}
+        </p>
       )}
 
-      {/* Phones: one status at a time, picked from the tabs */}
-      {isPhone ? (
-      <div>
-        <div className="flex gap-2 overflow-x-auto px-4 pb-2 pt-3" role="tablist" aria-label="Job status">
-          {STATUS_ORDER.map((status) => {
-            const c = STATUS_CLASSES[status];
-            const active = phoneTab === status;
-            return (
-              <button key={status} role="tab" aria-selected={active} onClick={() => setPhoneTab(status)}
-                className={`flex h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-[15px] font-bold transition-colors duration-200 ${active ? "border-ink bg-ink text-paper" : "border-line bg-surface"}`}>
-                {STATUS[status].label}
-                <span className={`rounded-full px-1.5 text-sm ${active ? "bg-paper/20" : `${c.soft} ${c.text}`}`}>{columns[status].length}</span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="space-y-2 px-4 pb-24 pt-1" role="tabpanel">
-          {columns[phoneTab].map((j) => <JobCard key={j.id} job={j} now={now} onOpen={setOpenId} isNew={freshIds.has(j.id)} />)}
-          {jobs && !columns[phoneTab].length && (
-            <p className="rounded-xl border border-dashed border-line px-3 py-8 text-center text-muted">
-              {phoneTab === "new" ? "No requests waiting." : phoneTab === "done" || phoneTab === "cancelled" ? "None in the last 2 days" : "None"}
-            </p>
-          )}
-        </div>
+      <div className="mt-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        {searching ? (
+          <p className="h-11 border-b border-line text-[15px] font-semibold leading-[2.75rem]">
+            {jobs ? `${jobs.length} result${jobs.length === 1 ? "" : "s"}` : "Searching…"}
+          </p>
+        ) : (
+          <Tabs label="Jobs" value={tab} onChange={setTab} tabs={[
+            { id: "new", label: "Needs a technician", count: groups.new.length, tone: "alert" },
+            { id: "progress", label: "In progress", count: groups.progress.length },
+            { id: "closed", label: "Closed", count: groups.closed.length },
+          ]} />
+        )}
+        <label className="relative md:w-80">
+          <span className="sr-only">Search jobs</span>
+          <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <Input size="sm" className="pl-10" placeholder="Search jobs" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
       </div>
 
-      ) : (
-      /* Tablets and computers: all statuses side by side */
-      <div>
-        <div className="grid grid-cols-3 gap-x-4 gap-y-6 px-4 py-5 sm:px-6 min-[1500px]:grid-cols-6">
-          {STATUS_ORDER.map((status) => {
-            const list = columns[status];
-            const c = STATUS_CLASSES[status];
-            return (
-              <section key={status} className="min-w-0" aria-label={STATUS[status].label}>
-                <h2 className="mb-2 flex items-center justify-between">
-                  <span className="flex items-center gap-2 font-cond text-[26px] font-extrabold leading-none">
-                    <span className={`h-3 w-3 rounded-sm ${c.bg}`} aria-hidden="true" />{STATUS[status].label}
-                  </span>
-                  <span className={`rounded-full px-2 text-sm font-semibold ${c.soft} ${c.text}`}>{list.length}</span>
-                </h2>
-                <div className="space-y-2">
-                  {list.map((j) => <JobCard key={j.id} job={j} now={now} onOpen={setOpenId} isNew={freshIds.has(j.id)} />)}
-                  {jobs && !list.length && (
-                    <p className="rounded-xl border border-dashed border-line px-3 py-5 text-center text-sm text-muted">
-                      {status === "new" ? "No requests waiting." : status === "done" || status === "cancelled" ? "None in the last 2 days" : "None"}
-                    </p>
-                  )}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+      <div className="mt-5">
+        {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
+        {jobs && (shown.length
+          ? <List jobs={shown} now={now} onOpen={setOpenId} onAssign={setAssigning} onDelete={setDeleting} canDelete={canDelete} />
+          : searching ? <Empty title="No jobs match your search" /> : <Empty title={empty[0]}>{empty[1]}</Empty>)}
       </div>
-      )}
 
-      <JobPanel jobId={openId} onClose={() => setOpenId(null)} onChanged={load} onAuthError={onAuthError} />
+      <JobPanel jobId={openId} onClose={() => setOpenId(null)} onChanged={load} onAuthError={onAuthError}
+        onAssign={(job) => setAssigning(job)} onDelete={(job) => setDeleting(job)} user={user} />
+      <AssignDialog job={assigning} onClose={() => setAssigning(null)} onAssigned={load} />
       <NewJobModal open={creating} onClose={() => setCreating(false)} onCreated={(job) => { setCreating(false); load(); setOpenId(job.id); }} />
+      <ConfirmWithPassword open={!!deleting} title={deleting ? `Delete ${deleting.code}?` : ""}
+        message="This permanently removes the cancelled job and its history. A record that you deleted it is kept. Enter your password to confirm."
+        confirmLabel="Delete job" onCancel={() => setDeleting(null)}
+        onConfirm={async (password) => {
+          await api.deleteJob(deleting.id, password);
+          if (openId === deleting.id) setOpenId(null);
+          setDeleting(null);
+          load();
+        }} />
     </div>
   );
 }

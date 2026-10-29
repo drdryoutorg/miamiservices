@@ -88,65 +88,68 @@ export default function RequestPage() {
   const phone = config?.company_phone;
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      {/* Brand panel */}
-      <section className="relative bg-night px-5 pb-10 pt-5 text-white sm:px-8 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:px-12 lg:py-10 lg:pr-16">
-        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-2 origin-left animate-draw-x bg-livery motion-reduce:animate-none lg:inset-y-0 lg:left-auto lg:right-0 lg:h-auto lg:w-3 lg:origin-top lg:animate-draw-y" />
-        <div className="flex items-center justify-between gap-3">
-          <Wordmark light />
-          <div className="lg:hidden"><LangToggle lang={lang} setLang={setLang} dark /></div>
+    <div className="min-h-screen">
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
+          <Wordmark />
+          <div className="ml-auto flex items-center gap-3">
+            {phone && (
+              <a href={`tel:${phone}`} className="hidden items-center gap-2 text-[15px] font-semibold hover:text-tide sm:inline-flex">
+                <Phone size={18} /> {prettyPhone(phone)}
+              </a>
+            )}
+            <LangToggle lang={lang} setLang={setLang} />
+          </div>
         </div>
-        <div className="mt-8 max-w-md animate-settle motion-reduce:animate-none lg:mt-auto">
-          <p className="flex items-center gap-2.5 text-[15px] font-semibold text-white/85">
-            <span className="h-2.5 w-2.5 animate-live rounded-full bg-flare motion-reduce:animate-none" aria-hidden="true" />
+      </header>
+
+      <main className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] lg:gap-16">
+        <section className="lg:sticky lg:top-8 lg:self-start lg:pt-6">
+          <p className="inline-flex items-center gap-2 text-sm font-semibold text-muted">
+            <span className="h-2 w-2 animate-live rounded-full bg-flare motion-reduce:animate-none" aria-hidden="true" />
             {t("open_now")}
           </p>
-          <h1 className="mt-4 font-cond text-[56px] font-extrabold leading-[0.88] sm:text-[72px] xl:text-[88px]">{t("req_title")}</h1>
-          <p className="mt-5 max-w-[34ch] text-lg leading-relaxed text-white/80">{t("req_lead")}</p>
-        </div>
-        {phone && (
-          <div className="mt-8 max-w-md border-t border-white/15 pt-5 lg:mb-2 lg:mt-12">
-            <p className="text-[15px] text-white/75">{t("emergency")}</p>
-            <a href={`tel:${phone}`} className="mt-2 inline-flex items-center gap-3 font-cond text-[40px] font-extrabold leading-none hover:text-signal">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-flare"><Phone size={20} /></span>
-              {prettyPhone(phone)}
-            </a>
-          </div>
-        )}
-      </section>
+          <h1 className="mt-3 max-w-[16ch] text-[34px] font-bold leading-[1.1] tracking-tight sm:text-5xl">{t("req_title")}</h1>
+          <p className="mt-4 max-w-[38ch] text-lg leading-relaxed text-muted">{t("req_lead")}</p>
+          {phone && (
+            <div className="mt-8 max-w-sm rounded-xl border border-line bg-surface p-5">
+              <p className="text-[15px] text-muted">{t("emergency")}</p>
+              <a href={`tel:${phone}`} className="mt-2 inline-flex items-center gap-3 text-2xl font-bold tracking-tight hover:text-tide">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-flare text-white"><Phone size={18} /></span>
+                {prettyPhone(phone)}
+              </a>
+            </div>
+          )}
+        </section>
 
-      {/* Form or confirmation */}
-      <main className="px-5 py-8 sm:px-8 lg:px-14 lg:py-10">
-        <div className="mx-auto max-w-xl">
-          <div className="mb-6 hidden justify-end lg:flex"><LangToggle lang={lang} setLang={setLang} /></div>
-
+        <div className="rounded-2xl border border-line bg-surface p-5 sm:p-8">
           {done ? (
-            <div className="rounded-xl border-[1.5px] border-line bg-surface p-6 sm:p-8" aria-live="polite">
-              <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-st-done/15 text-st-done"><Check size={30} /></span>
-              <h2 className="mt-4 font-cond text-5xl font-extrabold leading-none">{t("received")}</h2>
-              <p className="mt-4 inline-block rounded-md bg-ink px-3 py-1 font-cond text-5xl font-extrabold tabular-nums tracking-[0.01em] text-paper">{done.code}</p>
-              <p className="mt-3 text-lg leading-relaxed text-muted">{t("received_body", { code: done.code })}</p>
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                <Button size="lg" variant="primary" onClick={() => navigate(href("track", done.tracking_token))}>{t("follow")}</Button>
-                <Button size="lg" variant="outline" onClick={() => { setDone(null); setForm(EMPTY); }}>{t("new_request")}</Button>
+            <div aria-live="polite">
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-st-done/10 text-st-done"><Check size={26} /></span>
+              <h2 className="mt-4 text-2xl font-bold tracking-tight">{t("received")}</h2>
+              <p className="mt-3 inline-block rounded-lg bg-ink/[0.05] px-3 py-1.5 text-xl font-bold tabular-nums">{done.code}</p>
+              <p className="mt-4 text-[17px] leading-relaxed text-muted">{t("received_body", { code: done.code })}</p>
+              <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+                <Button size="lg" onClick={() => navigate(href("track", done.tracking_token))}>{t("follow")}</Button>
+                <Button size="lg" variant="secondary" onClick={() => { setDone(null); setForm(EMPTY); }}>{t("new_request")}</Button>
               </div>
             </div>
           ) : (
             <form onSubmit={submit} noValidate className="space-y-8">
               <fieldset>
-                <legend className="font-cond text-[40px] font-extrabold leading-none">{t("what_service")}</legend>
+                <legend className="text-lg font-bold">{t("what_service")}</legend>
                 {!services.length && !failure && <div className="mt-4 text-muted"><Spinner /></div>}
-                <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="radiogroup" aria-describedby="service-error">
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-describedby="service-error">
                   {services.map((s) => {
                     const selected = form.service_code === s.code;
                     return (
-                      <label key={s.code}
-                        data-selected={selected}
-                        className="flex min-h-[64px] cursor-pointer items-center gap-3 rounded-lg border-[1.5px] border-line bg-surface py-3 pl-5 pr-4 shadow-[inset_0_0_0_rgb(var(--signal))] transition-[box-shadow,border-color,background-color] duration-200 ease-snap hover:border-ink/45 hover:shadow-[inset_4px_0_0_rgb(var(--signal))] motion-reduce:transition-none data-[selected=true]:border-ink data-[selected=true]:bg-signal/15 data-[selected=true]:shadow-[inset_6px_0_0_rgb(var(--signal))]">
+                      <label key={s.code} data-selected={selected}
+                        className="flex min-h-[60px] cursor-pointer items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-[border-color,background-color,box-shadow] duration-150 ease-snap hover:border-ink/40 data-[selected=true]:border-ink data-[selected=true]:bg-ink/[0.03] data-[selected=true]:shadow-[inset_0_0_0_1px_rgb(var(--ink))]">
                         <input type="radio" name="service" value={s.code} checked={selected} onChange={set("service_code")}
                           className="sr-only" data-invalid={errors.service_code ? "true" : undefined} />
-                        <span className={`shrink-0 ${selected ? "text-ink" : "text-ink/70"}`}><TradeIcon trade={s.trade} size={26} /></span>
-                        <span className="text-[17px] font-bold leading-snug">{lang === "es" ? s.name_es : s.name_en}</span>
+                        <span className="shrink-0 text-muted"><TradeIcon trade={s.trade} size={22} /></span>
+                        <span className="flex-1 text-[15px] font-semibold leading-snug">{lang === "es" ? s.name_es : s.name_en}</span>
+                        {selected && <Check size={18} className="shrink-0" />}
                       </label>
                     );
                   })}
@@ -155,7 +158,7 @@ export default function RequestPage() {
               </fieldset>
 
               <fieldset className="space-y-5">
-                <legend className="mb-4 font-cond text-[40px] font-extrabold leading-none">{t("your_details")}</legend>
+                <legend className="mb-3 text-lg font-bold">{t("your_details")}</legend>
                 <Field label={t("name")} error={errors.name}>
                   {(p) => <Input {...p} autoComplete="name" value={form.name} onChange={set("name")} maxLength={120} />}
                 </Field>
@@ -165,7 +168,7 @@ export default function RequestPage() {
                 <Field label={t("street")} error={errors.street}>
                   {(p) => <Input {...p} autoComplete="address-line1" placeholder={t("street_ph")} value={form.street} onChange={set("street")} maxLength={200} />}
                 </Field>
-                <div className="grid gap-5 sm:grid-cols-[1fr_8.5rem] sm:items-start sm:gap-3">
+                <div className="grid gap-5 sm:grid-cols-[1fr_9rem] sm:items-start sm:gap-4">
                   <Field label={t("unit")}>
                     {(p) => <Input {...p} autoComplete="address-line2" placeholder={t("unit_ph")} value={form.unit} onChange={set("unit")} maxLength={60} />}
                   </Field>
@@ -175,14 +178,14 @@ export default function RequestPage() {
                 </div>
                 {addrIssue && (
                   <div id="address-issue" tabIndex={-1} role="alert"
-                    className={`rounded-xl border-2 p-4 outline-none ${addrIssue.kind === "out_of_area" ? "border-danger/40 bg-danger/5" : "border-st-arrived/50 bg-st-arrived/10"}`}>
-                    <p className="text-lg font-bold">{t(`${addrIssue.kind}_title`, { zip: addrIssue.zip })}</p>
-                    <p className="mt-1 text-[15px] leading-relaxed">{t(`${addrIssue.kind}_body`)}</p>
+                    className={`rounded-xl border p-4 outline-none ${addrIssue.kind === "out_of_area" ? "border-danger/30 bg-danger/[0.05]" : "border-st-arrived/30 bg-st-arrived/[0.07]"}`}>
+                    <p className="font-semibold">{t(`${addrIssue.kind}_title`, { zip: addrIssue.zip })}</p>
+                    <p className="mt-1 text-[15px] leading-relaxed text-muted">{t(`${addrIssue.kind}_body`)}</p>
                     {addrIssue.kind !== "not_found" && phone && (
                       <LinkButton href={`tel:${phone}`} variant="primary" className="mt-3"><Phone size={18} /> {t("call_us")} {prettyPhone(phone)}</LinkButton>
                     )}
                     {addrIssue.kind === "not_found" && (
-                      <Button type="button" variant="dark" className="mt-3"
+                      <Button type="button" variant="secondary" className="mt-3"
                         onClick={() => { setAcceptedKey(addrIssue.key); setAddrIssue(null); setTimeout(() => document.getElementById("request-submit")?.click(), 0); }}>
                         {t("send_anyway")}
                       </Button>
@@ -190,7 +193,7 @@ export default function RequestPage() {
                   </div>
                 )}
                 <Field label={t("description")} error={errors.description}>
-                  {(p) => <Textarea {...p} className="min-h-[120px]" placeholder={t("description_ph")} value={form.description} onChange={set("description")} maxLength={2000} />}
+                  {(p) => <Textarea {...p} className="min-h-[110px]" placeholder={t("description_ph")} value={form.description} onChange={set("description")} maxLength={2000} />}
                 </Field>
                 {/* Honeypot: hidden from people, bots fill it in */}
                 <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
@@ -203,11 +206,6 @@ export default function RequestPage() {
               <Button id="request-submit" type="submit" size="xl" className="w-full" disabled={sending || checking}>
                 {checking ? <><Spinner /> {t("checking")}</> : sending ? <><Spinner /> {t("sending")}</> : t("submit")}
               </Button>
-              {phone && (
-                <p className="text-center text-[15px] text-muted lg:hidden">
-                  {t("emergency")} <LinkButton variant="ghost" size="sm" href={`tel:${phone}`} className="!px-1 underline">{prettyPhone(phone)}</LinkButton>
-                </p>
-              )}
             </form>
           )}
         </div>

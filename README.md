@@ -294,37 +294,34 @@ with delivery reports and customer replies on the dispatch board, follow
 
 ## Design
 
-The look is taken from the trade itself: rescue vehicles, safety gear and road signage.
+Calm and professional: easy to read at 3 a.m., nothing competing for attention.
 
-| Color | Hex | Its one job |
-|---|---|---|
-| Asphalt | `#171B21` | Text, the header and brand panels |
-| Hi-vis amber | `#FFB81C` | Anything you press to act (always with asphalt text) |
-| Rescue red | `#D92D20` | Emergency signals: new requests, the live dot, the logo, errors |
-| Biscayne aqua | `#0A848A` | "On the way", links |
-| Concrete | `#ECEEF1` | Page background |
-
-- **Type:** Big Shoulders Display (from Chicago's street signage) for headlines and job numbers;
-  Overpass (from US highway-sign lettering) for everything else. Both are bundled with the app
-  (`frontend/src/fonts.js`), so nothing loads from Google.
-- **The signature:** the red-and-white chevron band from the back of a rescue vehicle, used only on the
-  brand panels and under the dispatch header. Keep it there; it works because it's rare.
-- **Job cards are work-order tickets:** a status-colored edge, the job number large.
-- **Corners:** tickets 6px, buttons 8px, panels 12px, pop-up sheets 16px.
-- **Interaction:** one easing curve (`ease-snap`) and short durations everywhere.
-  Buttons have a raised bottom edge and press flat; ticket edges widen on hover; service tiles preview
-  their amber selected bar; sheets slide in from where they live; the request page has one load moment
-  (the chevron band draws in, the headline settles). All motion stops for "reduce motion".
-- **Dark mode** follows the device setting (the night shift); every color has a dark version in
-  `frontend/tailwind.config.js`.
+- **Type:** one family, **Public Sans** (designed for US government public-service sites), bundled with
+  the app in `frontend/src/fonts.js`. Sizes stay modest; weight and spacing do the work.
+- **Color:** dark buttons for actions; **red** only for the brand mark and urgent things (new requests,
+  long waits, errors); status colors on small pills. Every color has a dark-mode version.
+- **Layout:** page title with its actions on the right, then tabs, then an aligned table (cards on phones).
+  Details live in side panels, not on every row. Secondary things (activity, history, edit forms) are folded.
+- **Jobs page:** three tabs (Needs a technician, In progress, Closed). Every waiting job has an **Assign**
+  button that opens the eligible technicians first, then the WhatsApp step.
 - **No hand-written CSS.** Everything is Tailwind classes. `frontend/src/index.css` holds only the three
-  `@tailwind` lines; the theme lives in `frontend/tailwind.config.js`: colors (as variables, so one class
-  such as `bg-paper` works in light and dark), fonts, the `bg-livery` chevron, the `ease-snap` curve,
-  and the `animate-…` animations. Form fields are the `Input`, `Textarea` and `Select` components in
-  `components/ui.jsx`. Build new cards and screens from these classes; add a token to the config rather
-  than writing CSS.
-- **Layouts:** phones get one column (the board shows one status at a time with tabs); tablets and
-  laptops get a 3-column board; screens 1500px and wider show all six statuses side by side.
+  `@tailwind` lines; the theme (colors as variables, the font, the `ease-snap` curve, the `animate-…`
+  animations) lives in `frontend/tailwind.config.js`. Build screens from the components in
+  `components/ui.jsx` (`Button`, `Input`, `Select`, `Textarea`, `Field`, `Modal`, `Tabs`, `StatusPill`,
+  `ConfirmWithPassword`, `Empty`). Add a token to the config rather than writing CSS.
+- **Accessibility:** every action is a real button (no clickable rows without one), Escape closes the top
+  dialog first, focus rings are visible, and motion stops for "reduce motion".
+
+## Deleting
+
+Only the **owner** can delete, and only after typing their **own password** again:
+
+- **Cancelled jobs** (from the Closed tab or the job panel). Open or finished jobs can't be deleted.
+- **Technicians, once deactivated** (Technicians, then the technician, then Delete). Their licenses, link and
+  phone alerts go with them; jobs they worked keep their name.
+
+Each deletion is recorded in the audit trail (who, what, when). Wrong passwords are limited to 8 tries
+per 10 minutes.
 
 ## Testing
 

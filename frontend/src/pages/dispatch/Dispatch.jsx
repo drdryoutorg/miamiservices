@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { Button, ErrorNote, Field, Spinner, Wordmark, Input } from "../../components/ui";
+import { Button, ErrorNote, Field, Input, Spinner, Wordmark } from "../../components/ui";
 import { DEMO } from "../../lib/router";
 import Board from "./Board";
 import Technicians from "./Technicians";
@@ -25,18 +25,17 @@ function Login({ onDone }) {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-night px-5 py-12">
-      <div aria-hidden="true" className="absolute inset-x-0 top-0 h-1.5 bg-livery" />
-      <form onSubmit={submit} className="w-full max-w-sm rounded-xl bg-surface p-6 sm:p-8">
-        <Wordmark />
-        <h1 className="mt-6 font-cond text-[44px] font-extrabold leading-none">Dispatch board</h1>
-        <p className="mt-1 text-muted">Log in with your company email.</p>
+    <div className="flex min-h-screen flex-col items-center justify-center px-5 py-12">
+      <Wordmark />
+      <form onSubmit={submit} className="mt-8 w-full max-w-sm rounded-2xl border border-line bg-surface p-6 sm:p-8">
+        <h1 className="text-xl font-bold">Sign in to dispatch</h1>
+        <p className="mt-1 text-sm text-muted">Use your company email and password.</p>
         <div className="mt-6 space-y-4">
           <Field label="Email">{(p) => <Input {...p} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />}</Field>
           <Field label="Password">{(p) => <Input {...p} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />}</Field>
           <ErrorNote>{error}</ErrorNote>
-          <Button type="submit" size="lg" variant="primary" className="w-full" disabled={busy}>{busy ? <Spinner /> : "Log in"}</Button>
-          {DEMO && <p className="text-sm text-muted">Demo login is filled in for you.</p>}
+          <Button type="submit" size="lg" className="w-full" disabled={busy}>{busy ? <Spinner /> : "Sign in"}</Button>
+          {DEMO && <p className="text-center text-sm text-muted">Demo sign-in is filled in for you.</p>}
         </div>
       </form>
     </div>
@@ -45,7 +44,7 @@ function Login({ onDone }) {
 
 export default function Dispatch() {
   const [user, setUser] = useState(undefined);
-  const [tab, setTab] = useState("board");
+  const [tab, setTab] = useState("jobs");
 
   useEffect(() => {
     document.title = "Dispatch | Miami Rescue 24/7";
@@ -61,32 +60,39 @@ export default function Dispatch() {
   };
   const onAuthError = (e) => { if (e?.status === 401) setUser(null); };
 
-  const tabBtn = (id, label) => (
+  const navItem = (id, label) => (
     <button onClick={() => setTab(id)} aria-current={tab === id ? "page" : undefined}
-      className={`h-12 px-2 text-[15px] font-bold transition-[box-shadow,color] duration-200 sm:px-3 ${tab === id ? "text-white shadow-[inset_0_-4px_0_rgb(var(--signal))]" : "text-white/70 hover:text-white"}`}>
+      className={`-mb-px flex h-16 items-center border-b-2 px-1 text-[15px] font-semibold transition-colors duration-150 ${
+        tab === id ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}>
       {label}
     </button>
   );
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 bg-night text-white" style={{ top: "env(safe-area-inset-top, 0px)" }}>
-        <div className="flex flex-wrap items-center gap-x-6 px-4 sm:px-6">
-          <div className="py-2.5">
-          <Wordmark light />
-          </div>
-          <nav className="flex gap-2 self-stretch" aria-label="Sections">
-            {tabBtn("board", "Board")}
-            {tabBtn("techs", "Technicians")}
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur" style={{ top: "env(safe-area-inset-top, 0px)" }}>
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:gap-10 sm:px-6">
+          <Wordmark className="hidden sm:inline-flex" />
+          <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" className="sm:hidden">
+            <rect width="32" height="32" rx="7" fill="#D92D20" />
+            <path d="M7 17h4.5l2.2-6.5 3.3 12 2.2-5.5H25" stroke="white" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <nav className="flex gap-6" aria-label="Sections">
+            {navItem("jobs", "Jobs")}
+            {navItem("techs", "Technicians")}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-[15px]">
-            <span className="hidden text-white/75 sm:inline">{user.name}</span>
-            <button onClick={logout} className="h-10 rounded-lg px-3 font-bold text-white/85 hover:bg-white/10 hover:text-white">Log out</button>
+          <div className="ml-auto flex items-center gap-3">
+            <div className="hidden text-right leading-tight md:block">
+              <p className="text-sm font-semibold">{user.name}</p>
+              <p className="text-xs text-muted">{user.role === "owner" ? "Owner" : "Coordinator"}</p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={logout}>Sign out</Button>
           </div>
         </div>
-        <div aria-hidden="true" className="h-1.5 bg-livery" />
       </header>
-      {tab === "board" ? <Board onAuthError={onAuthError} /> : <Technicians onAuthError={onAuthError} user={user} />}
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
+        {tab === "jobs" ? <Board onAuthError={onAuthError} user={user} /> : <Technicians onAuthError={onAuthError} user={user} />}
+      </main>
     </div>
   );
 }

@@ -33,6 +33,8 @@ function makeT(ctx, caseId) {
         throw new Fail(`Refused: ${e.message} (${e.status})`);
       }
     },
+    ownerPassword: ctx.ownerPassword,
+    coordinatorPassword: ctx.coordinatorPassword,
     unique(prefix = "") {
       n += 1;
       return `${prefix}${caseId}-${n}`;

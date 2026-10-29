@@ -105,6 +105,12 @@ class VerifyIn(BaseModel):
     confirmed: bool
 
 
+class PasswordIn(BaseModel):
+    """Deleting asks for the person's own login password again."""
+
+    password: str = Field(min_length=1, max_length=200)
+
+
 class TechStatusIn(BaseModel):
     status: Literal["en_route", "arrived", "done"]
 

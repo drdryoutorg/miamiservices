@@ -21,9 +21,9 @@ from ..routers.public import create_job, set_address
 from ..schemas import (
     PushEndpointIn, PushSubIn,
     AssignIn, JobUpdateIn, LicenseIn, NoteIn, StaffJobIn, StatusIn,
-    TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
+    PasswordIn, TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
 )
-from ..security import current_owner, current_user
+from ..security import confirm_password, current_owner, current_user
 from ..serializers import job_detail, job_out, tech_out
 from ..trades import DBPR_LOOKUP_URL, LICENSE_TYPES, trade_label
 from ..utils import normalize_phone
@@ -151,6 +151,7 @@ def assign(job_id: int, data: AssignIn, bg: BackgroundTasks,
 
     previous = job.technician
     job.technician_id, job.technician = tech.id, tech
+    job.technician_name = tech.name
     job.notify_problem = None  # fresh messages go out for the new assignment
     apply_status(job, "assigned")
     text = f"Assigned to {tech.name}"
@@ -172,6 +173,7 @@ def unassign(job_id: int, user: User = Depends(current_user), db: Session = Depe
         raise HTTPException(status_code=409, detail="Only open, assigned jobs can be unassigned.")
     name = job.technician.name if job.technician else "technician"
     job.technician_id, job.technician = None, None
+    job.technician_name = None
     apply_status(job, "new")
     log(job, user.name, "unassigned", f"Removed {name}. Job is back to New.")
     db.commit()
@@ -218,6 +220,22 @@ def notify_handled(job_id: int, user: User = Depends(current_user), db: Session 
         job.notify_problem = None
         db.commit()
     return detail(db, job)
+
+
+@router.delete("/jobs/{job_id}")
+def delete_job(job_id: int, data: PasswordIn, request: Request,
+               user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    """Owner only, password required, and only for cancelled jobs. The deletion is kept in the
+    audit trail (who, which job, which customer) even though the job itself is gone."""
+    confirm_password(user, data.password, request)
+    job = get_job(db, job_id)
+    if job.status != "cancelled":
+        raise HTTPException(status_code=409, detail="Only cancelled jobs can be deleted.")
+    db.add(AuditLog(actor=user.name, action="job_deleted", technician_id=None,
+                    detail=f"Deleted cancelled job {job.code} ({job.customer_name}, {job.address})."))
+    db.delete(job)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/jobs/{job_id}/notes")
@@ -460,3 +478,22 @@ def technician_history(tech_id: int, user: User = Depends(current_user), db: Ses
     tech = get_tech(db, tech_id)
     rows = db.scalars(select(AuditLog).where(AuditLog.technician_id == tech.id).order_by(AuditLog.id.desc()).limit(200)).all()
     return [{"at": r.at.isoformat(), "actor": r.actor, "action": r.action, "detail": r.detail} for r in rows]
+
+
+@router.delete("/technicians/{tech_id}")
+def delete_technician(tech_id: int, data: PasswordIn, request: Request,
+                      user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    """Owner only, password required, and only once the technician is deactivated. Their licenses,
+    link and phone alerts go with them; past jobs keep their name; the audit trail keeps the record."""
+    confirm_password(user, data.password, request)
+    tech = get_tech(db, tech_id)
+    if tech.active:
+        raise HTTPException(status_code=409, detail="Deactivate the technician first.")
+    photo = tech.photo
+    audit(db, user, "tech_deleted", tech, f"Deleted {tech.name} ({tech.phone}) with {len(tech.licenses)} license(s).")
+    db.flush()
+    db.delete(tech)
+    db.commit()
+    if photo:
+        (Path(settings.upload_dir) / photo).unlink(missing_ok=True)
+    return {"ok": True}
