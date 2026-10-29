@@ -11,8 +11,8 @@ Not in the pilot: payments, native apps, automatic dispatch, customer accounts, 
 
 ## The Florida license rule
 
-Electrical, plumbing and HVAC jobs can **never** be assigned to a technician without a valid,
-verified Florida license on record. A technician can be licensed for a trade in either of two ways:
+Electrical, plumbing, HVAC and **mold** jobs can **never** be assigned to a technician without a valid,
+verified Florida license on record. (Water mitigation has no state license, so it isn't covered.) A technician can be licensed for a trade in either of two ways:
 
 | How they're licensed | What's recorded | Example |
 |---|---|---|
@@ -38,7 +38,8 @@ ways around it:
 
 **Licenses are checked against Florida's own record.** Florida publishes its licensee lists as free
 public-records downloads; there is no API, these flat files are the official channel. A copy is
-pulled every day into `dbpr_licenses`, and a license is refused unless the state's list agrees:
+pulled every day into `dbpr_licenses` (the electrical, construction and mold files: `lic08el.csv`,
+`CONSTRUCTIONLICENSE_1.csv`, `lic07mold.csv`), and a license is refused unless the state's list agrees:
 
 - the number has to **exist** on the public record, so an invented one can't be entered at all
 - its class has to match the trade (an EC number can't be saved as a plumbing license)
@@ -59,8 +60,11 @@ Run one by hand with `docker compose exec api python -m app.cli sync-dbpr`.
 prove it belongs to *this* technician. That is still the **owner** account's job: Ernesto looks it
 up and marks it verified, and his name and the time are recorded. On top of that:
 
-- the class must match the trade (EC/ER electrical, CFC/RF plumbing, CAC/CMC/RA/RM HVAC) and the number
-  must have that class's format (e.g. `EC13008123`), so made-up or mistyped numbers are refused
+- the class must match the trade (EC/ER electrical, CFC/RF plumbing, CAC/CMC/RA/RM HVAC, MRSR mold) and the
+  number must have that class's format (e.g. `EC13008123`), so made-up or mistyped numbers are refused.
+  Mold numbers are short, as DBPR lists them (`MRSR4`, `MRSR1342`); leading zeros typed from a card are
+  dropped (`MRSR0000017` is saved as `MRSR17`). Only **Mold Remediator (MRSR)** counts for mold jobs: a
+  Mold Assessor (MRSA) license allows inspecting and testing, not removal
 - any change to a license (number, class, trade, expiry) makes it **unverified** again, so pushing an
   expired date forward doesn't work
 - an expiry more than ~2 years ahead is refused (Florida contractor licenses renew every 2 years)

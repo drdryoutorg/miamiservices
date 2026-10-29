@@ -7,7 +7,24 @@ export const TRADES = {
   water: { en: "Water mitigation", es: "Mitigación de agua" },
   mold: { en: "Mold mitigation", es: "Mitigación de moho" },
 };
-export const LICENSED_TRADES = ["hvac", "electrical", "plumbing"];
+export const LICENSED_TRADES = ["hvac", "electrical", "plumbing", "mold"];
+// County journeyman cards exist for these trades only.
+export const CARD_TRADES = ["electrical", "plumbing", "hvac"];
+
+// License numbers, the same rules as the server (backend/app/licensing.py).
+// Mold remediator numbers are short (MRSR4, MRSR1342): DBPR drops their leading zeros.
+const SHORT_NUMBER_CLASSES = ["MRSR"];
+export function cleanLicenseNumber(code, raw = "") {
+  let n = raw.toUpperCase().replace(/[\s-]/g, "");
+  if (SHORT_NUMBER_CLASSES.includes(code)) n = n.replace(new RegExp(`^${code}0+(?=\\d)`), code);
+  return n;
+}
+export function licenseNumberOk(code, n) {
+  if (SHORT_NUMBER_CLASSES.includes(code)) return new RegExp(`^${code}\\d{1,5}$`).test(n) && !new RegExp(`^${code}0+$`).test(n);
+  // A few hundred real licenses carry a letter after the class (CACA15797, ECA000265).
+  return new RegExp(`^${code}[A-Z]?\\d{5,8}$`).test(n);
+}
+export const licenseExample = (code) => (SHORT_NUMBER_CLASSES.includes(code) ? `${code}1234` : `${code}1234567`);
 export const tradeLabel = (code, lang = "en") => TRADES[code]?.[lang] ?? code;
 
 export const STATUS = {

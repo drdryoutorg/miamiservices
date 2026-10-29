@@ -38,9 +38,10 @@ from .trades import LICENSE_TYPES, trade_label
 
 log = logging.getLogger("dbpr")
 
-# The two extracts that carry our trades. Electrical contractors are their own board (08);
-# air conditioning, mechanical and plumbing all sit in the construction file.
-FILES = ("lic08el.csv", "CONSTRUCTIONLICENSE_1.csv")
+# The extracts that carry our trades. Electrical contractors are their own board (08); air
+# conditioning, mechanical and plumbing sit in the construction file; mold is board 07. All three
+# share the same 22-field layout. Only classes in LICENSE_TYPES are kept (so MRSR, not MRSA).
+FILES = ("lic08el.csv", "CONSTRUCTIONLICENSE_1.csv", "lic07mold.csv")
 
 # Field positions in the extract. The files have no header row and the layout is positional,
 # so these numbers are the format: see the ReadMe on the board's public-records page.

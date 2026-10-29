@@ -148,9 +148,9 @@ def test_assign_valid_license_and_whatsapp_links(staff):
 
 
 def test_unlicensed_trade_mismatch_needs_confirm(staff):
-    job = make_request(staff, service="mold")
+    job = make_request(staff, service="water-damage")
     jid = job_id_by_code(staff, job["code"])
-    tech = make_tech(staff, "Ana", trades=("water",))
+    tech = make_tech(staff, "Ana", trades=("mold",))
     r = staff.post(f"/api/jobs/{jid}/assign", json={"technician_id": tech["id"]})
     assert r.status_code == 409
     r = staff.post(f"/api/jobs/{jid}/assign", json={"technician_id": tech["id"], "allow_trade_mismatch": True})
@@ -158,13 +158,13 @@ def test_unlicensed_trade_mismatch_needs_confirm(staff):
 
 
 def test_cannot_change_service_to_unlicensed_trade_after_assigning(staff):
-    job = make_request(staff, service="mold")
+    job = make_request(staff, service="water-damage")
     jid = job_id_by_code(staff, job["code"])
-    tech = make_tech(staff, "Ana", trades=("mold",))
+    tech = make_tech(staff, "Ana", trades=("water",))
     staff.post(f"/api/jobs/{jid}/assign", json={"technician_id": tech["id"]})
     r = staff.patch(f"/api/jobs/{jid}", json={"service_code": "plumbing"})
     assert r.status_code == 409
-    assert staff.get(f"/api/jobs/{jid}").json()["trade"] == "mold"
+    assert staff.get(f"/api/jobs/{jid}").json()["trade"] == "water"
 
 
 def test_cannot_remove_or_expire_license_with_open_job(staff):
@@ -263,9 +263,9 @@ def test_regenerated_link_revokes_old(staff, client):
 # ---- 4. Tracking page + photos ----
 
 def test_photo_upload_shows_on_tracking(staff, client):
-    job = make_request(client, service="mold")
+    job = make_request(client, service="water-damage")
     jid = job_id_by_code(staff, job["code"])
-    tech = make_tech(staff, "Ana", trades=("mold",))
+    tech = make_tech(staff, "Ana", trades=("water",))
     buf = BytesIO()
     Image.new("RGB", (1200, 900), (200, 40, 40)).save(buf, "PNG")
     r = staff.post(f"/api/technicians/{tech['id']}/photo", files={"file": ("me.png", buf.getvalue(), "image/png")})

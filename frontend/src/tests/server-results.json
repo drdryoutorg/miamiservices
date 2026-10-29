@@ -1,8 +1,8 @@
 {
- "ran_at": "2026-10-29T14:13:09.768Z",
+ "ran_at": "2026-10-29T15:06:32.502Z",
  "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification.",
  "summary": {
-  "pass": 95,
+  "pass": 99,
   "fail": 0,
   "skip": 0
  },
@@ -295,12 +295,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC3857810 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC2162388 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC5928318"
+   "got": "Saved as EC1361767"
   },
   {
    "id": "LC7",
@@ -315,12 +315,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC2923425 expired on 2026-10-26."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC2114660 expired on 2026-10-26."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC2104334 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC5975974 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -465,7 +465,7 @@
   {
    "id": "HY3",
    "status": "pass",
-   "got": "Refused: CFC1751117 is already on file for Shama Construction. Add the technician to it instead."
+   "got": "Refused: CFC1686554 is already on file for Shama Construction. Add the technician to it instead."
   },
   {
    "id": "HY4",
@@ -480,12 +480,32 @@
   {
    "id": "HY6",
    "status": "pass",
-   "got": "Saved CACA26073"
+   "got": "Saved CACA87220"
+  },
+  {
+   "id": "MO1",
+   "status": "pass",
+   "got": "Refused: Blocked: Tech MO1-2 has no Florida Mold mitigation license on record (their own or a company's)."
+  },
+  {
+   "id": "MO2",
+   "status": "pass",
+   "got": "Saved MRSR2201 and assigned"
+  },
+  {
+   "id": "MO3",
+   "status": "pass",
+   "got": "Saved as MRSR9530"
+  },
+  {
+   "id": "MO4",
+   "status": "pass",
+   "got": "Refused: Mold mitigation licenses must be one of: MRSR (Mold Remediator)."
   }
  ],
  "pytest": {
-  "total": 112,
-  "passed": 112,
+  "total": 121,
+  "passed": 121,
   "tests": [
    {
     "file": "test_dbpr",
@@ -680,6 +700,51 @@
    {
     "file": "test_licenses",
     "name": "test_old_badly_formatted_license_cannot_be_verified",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_mold_job_needs_a_verified_remediator_license",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_mold_numbers_are_short_and_lose_leading_zeros",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_assessor_license_does_not_count_for_remediation",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_company_mold_license_covers_technicians",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_water_mitigation_still_needs_no_license",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_no_journeyman_cards_for_mold",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_mold_license_checked_against_dbpr",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_reading_the_state_mold_file",
+    "status": "pass"
+   },
+   {
+    "file": "test_mold",
+    "name": "test_sync_downloads_the_mold_file",
     "status": "pass"
    },
    {

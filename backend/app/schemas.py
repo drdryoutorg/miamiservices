@@ -94,7 +94,7 @@ class TechnicianUpdateIn(Trimmed):
 
 
 class LicenseIn(Trimmed):
-    trade: Literal["hvac", "electrical", "plumbing"]
+    trade: Literal["hvac", "electrical", "plumbing", "mold"]
     license_type: str = Field(min_length=1, max_length=80)  # class code: EC, ER, CFC, RF, CAC, CMC, RA, RM
     number: str = Field(min_length=3, max_length=60)
     expires_on: date
@@ -147,7 +147,7 @@ class CompanyLicenseIn(Trimmed):
     """A Florida license held for a company that technicians work under."""
 
     company_name: str = Field(min_length=2, max_length=200)
-    trade: Literal["hvac", "electrical", "plumbing"]
+    trade: Literal["hvac", "electrical", "plumbing", "mold"]
     license_type: str = Field(min_length=1, max_length=80)
     number: str = Field(min_length=3, max_length=60)
     expires_on: date

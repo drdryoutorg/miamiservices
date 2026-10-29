@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import ACTIVE_ASSIGNED, Job, Technician
-from .trades import LICENSE_TYPES, LICENSED_TRADES, trade_label
+from .trades import LICENSE_TYPES, LICENSED_TRADES, trade_label, NUMBER_DIGITS, SHORT_NUMBER_CLASSES, license_example
 
 
 def today_local() -> date:
@@ -125,12 +125,19 @@ def normalize_license(trade: str, license_type: str, number: str, expires_on: da
             detail=f"{trade_label(trade)} licenses must be one of: " + ", ".join(f"{c} ({n})" for c, n in types.items()) + ".",
         )
     num = re.sub(r"[\s-]", "", (number or "").upper())
-    # Nearly all are the class code and its digits, but the state's own list carries a few
-    # hundred with a letter in between (CACA15797, ECA000265), and those are live licenses.
-    if not re.fullmatch(rf"{code}[A-Z]?\d{{5,8}}", num):
+    if code in SHORT_NUMBER_CLASSES:
+        # Mold numbers: DBPR drops leading zeros, so MRSR0004 typed from a card is MRSR4 on record.
+        num = re.sub(rf"^{code}0+(?=\d)", code, num)
+        lo, hi = NUMBER_DIGITS[code]
+        ok = re.fullmatch(rf"{code}\d{{{lo},{hi}}}", num) and not re.fullmatch(rf"{code}0+", num)
+    else:
+        # Nearly all are the class code and its digits, but the state's own list carries a few
+        # hundred with a letter in between (CACA15797, ECA000265), and those are live licenses.
+        ok = re.fullmatch(rf"{code}[A-Z]?\d{{5,8}}", num)
+    if not ok:
         raise HTTPException(
             status_code=422,
-            detail=f"Class {code} license numbers look like {code}1234567: {code} followed by its digits. Copy it exactly from DBPR.",
+            detail=f"Class {code} license numbers look like {license_example(code)}: {code} followed by its digits. Copy it exactly from DBPR.",
         )
     if expires_on > today_local() + timedelta(days=settings.license_max_days_ahead):
         raise HTTPException(

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { Avatar, Button, ConfirmWithPassword, Empty, ErrorNote, Field, Input, Modal, Select, Spinner, Tabs } from "../../components/ui";
 import { Camera, ChevronDown, ChevronRight, Copy, Lock, Plus, Refresh, TradeIcon } from "../../components/icons";
-import { LICENSED_TRADES, TRADES, copyText, dateTimeOf, prettyPhone, todayMiami, tradeLabel } from "../../lib/format";
+import { CARD_TRADES, LICENSED_TRADES, TRADES, cleanLicenseNumber, copyText, licenseExample, licenseNumberOk, dateTimeOf, prettyPhone, todayMiami, tradeLabel } from "../../lib/format";
 import { href, navigate } from "../../lib/router";
 import { openWhatsApp, whatsappWebUrl } from "../../lib/whatsapp";
 
@@ -58,9 +58,9 @@ function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy, company = 
   const code = f.license_type;
   function submit(e) {
     e.preventDefault();
-    const number = f.number.toUpperCase().replace(/[\s-]/g, "");
-    if (!new RegExp(`^${code}[A-Z]?\\d{5,8}$`).test(number)) {
-      setError(`Class ${code} license numbers look like ${code}1234567. Copy it exactly from DBPR.`);
+    const number = cleanLicenseNumber(code, f.number);
+    if (!licenseNumberOk(code, number)) {
+      setError(`Class ${code} license numbers look like ${licenseExample(code)}. Copy it exactly from DBPR.`);
       return;
     }
     if (!f.expires_on || f.expires_on > maxExpiry()) { setError("Use the exact expiry date shown on DBPR."); return; }
@@ -89,7 +89,7 @@ function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy, company = 
           </Select>
         )}
       </Field>
-      <Field label="License number">{(p) => <Input {...p} className="uppercase" value={f.number} onChange={set("number")} placeholder={`${code}1234567`} />}</Field>
+      <Field label="License number">{(p) => <Input {...p} className="uppercase" value={f.number} onChange={set("number")} placeholder={licenseExample(code)} />}</Field>
       <Field label="Expires on">{(p) => <Input {...p} type="date" max={maxExpiry()} value={f.expires_on} onChange={set("expires_on")} />}</Field>
       {error && <div className="sm:col-span-2"><ErrorNote>{error}</ErrorNote></div>}
       <div className="flex justify-end gap-2 sm:col-span-2">
@@ -158,7 +158,7 @@ function CardForm({ onSave, onCancel, busy }) {
       if (!f.expires_on) { setError("Enter the expiry date printed on the card."); return; }
       onSave(f);
     }}>
-      <Field label="Trade">{(p) => <Select {...p} value={f.trade} onChange={set("trade")}>{LICENSED_TRADES.map((t) => <option key={t} value={t}>{tradeLabel(t)}</option>)}</Select>}</Field>
+      <Field label="Trade">{(p) => <Select {...p} value={f.trade} onChange={set("trade")}>{CARD_TRADES.map((t) => <option key={t} value={t}>{tradeLabel(t)}</option>)}</Select>}</Field>
       <Field label="County">{(p) => <Input {...p} value={f.county} onChange={set("county")} />}</Field>
       <Field label="Card number">{(p) => <Input {...p} className="uppercase" value={f.number} onChange={set("number")} />}</Field>
       <Field label="Expires on">{(p) => <Input {...p} type="date" value={f.expires_on} onChange={set("expires_on")} />}</Field>
@@ -266,7 +266,7 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
 
           <Block title="How they're licensed">
             <p className="-mt-1 mb-5 text-sm text-muted">
-              Electrical, plumbing and AC jobs need a valid license {canVerify ? "you've" : "the owner has"} verified: their own, or a company's they work under.
+              Electrical, plumbing, AC and mold jobs need a valid license {canVerify ? "you've" : "the owner has"} verified: their own, or a company's they work under.
             </p>
 
             <div className="mb-2 flex items-center justify-between">

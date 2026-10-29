@@ -6,9 +6,9 @@
  */
 import { ApiError } from "./error";
 import { store } from "../lib/storage";
-import { LICENSED_TRADES, TRADES, todayMiami, tradeLabel } from "../lib/format";
+import { LICENSED_TRADES, TRADES, cleanLicenseNumber, licenseExample, licenseNumberOk, todayMiami, tradeLabel } from "../lib/format";
 
-const KEY = "mr-demo-v7";
+const KEY = "mr-demo-v8";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
@@ -25,6 +25,7 @@ const LICENSE_TYPES = {
   electrical: { EC: "Certified Electrical Contractor", ER: "Registered Electrical Contractor" },
   plumbing: { CFC: "Certified Plumbing Contractor", RF: "Registered Plumbing Contractor" },
   hvac: { CAC: "Certified Air Conditioning Contractor", CMC: "Certified Mechanical Contractor", RA: "Registered Air Conditioning Contractor", RM: "Registered Mechanical Contractor" },
+  mold: { MRSR: "Mold Remediator" },
 };
 const DBPR_URL = "https://www.myfloridalicense.com/";
 const LICENSE_MAX_DAYS_AHEAD = 800;
@@ -82,7 +83,8 @@ function seed() {
     { id: 7, name: "Jorge Pineda", phone: "+13055550177", trades: ["plumbing"], photo_url: avatar("Jorge Pineda", 45), active: true, access_token: newToken(),
       licenses: [], company_license_ids: [1],
       cards: [{ id: 1, county: "Miami-Dade", trade: "plumbing", number: "JP-204518", expires_on: addDays(today, 260) }] },
-    { id: 5, name: "Ana Castillo", phone: "+13055550155", trades: ["water", "mold"], photo_url: avatar("Ana Castillo", 330), active: true, access_token: newToken(), licenses: [] },
+    { id: 5, name: "Ana Castillo", phone: "+13055550155", trades: ["water", "mold"], photo_url: avatar("Ana Castillo", 330), active: true, access_token: newToken(),
+      licenses: [{ id: 6, trade: "mold", license_type: "MRSR", number: "MRSR1342", expires_on: addDays(today, 640), ...ok }] },
   ];
   const svc = (code) => SERVICES.find((s) => s.code === code);
   const job = (id, code, status, techId, minutes, extra) => {
@@ -122,7 +124,7 @@ function seed() {
   const audit = [{ at: isoAgo(60 * 24 * 3), actor: "Coordinator", action: "license_added", technician_id: 6, detail: "Added Plumbing CFC CFC1431122. Not verified yet." }];
   const companies = [{ id: 1, company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number: "CFC1437781",
     expires_on: addDays(today, 420), ...ok }];
-  return { seq: { job: 5, tech: 7, lic: 5, event: 100, company: 1, card: 1 }, technicians: techs, jobs, audit, companies, session: null };
+  return { seq: { job: 5, tech: 7, lic: 6, event: 100, company: 1, card: 1 }, technicians: techs, jobs, audit, companies, session: null };
 }
 
 let db = load();
@@ -228,8 +230,8 @@ function normalizeLicense(data) {
   const types = LICENSE_TYPES[data.trade] || {};
   const code = (data.license_type || "").trim().toUpperCase().split(" ")[0];
   if (!types[code]) fail(422, `${tradeLabel(data.trade)} licenses must be one of: ${Object.entries(types).map(([c, n]) => `${c} (${n})`).join(", ")}.`);
-  const number = (data.number || "").toUpperCase().replace(/[\s-]/g, "");
-  if (!new RegExp(`^${code}[A-Z]?\\d{5,8}$`).test(number)) fail(422, `Class ${code} license numbers look like ${code}1234567: ${code} followed by its digits. Copy it exactly from DBPR.`);
+  const number = cleanLicenseNumber(code, data.number || "");
+  if (!licenseNumberOk(code, number)) fail(422, `Class ${code} license numbers look like ${licenseExample(code)}: ${code} followed by its digits. Copy it exactly from DBPR.`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on || "")) fail(422, "Enter the expiry date.");
   if (data.expires_on > addDays(todayMiami(), LICENSE_MAX_DAYS_AHEAD)) fail(422, "Florida contractor licenses are renewed every 2 years, so this expiry date can't be right. Use the exact date shown on DBPR.");
   return { trade: data.trade, license_type: code, number, expires_on: data.expires_on };

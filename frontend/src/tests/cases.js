@@ -342,7 +342,7 @@ export const CASES = [
     id: "LC7", section: "Licenses", name: "Assign to a technician with no electrical license", expect: "Blocked: \u201cno Florida Electrical license on record\u201d",
     run: async (t) => {
       const job = await phoneJob(t);
-      return t.rejects(t.api.assignJob(job.id, (await makeTech(t, ["mold"])).id, true), /no Florida Electrical license/);
+      return t.rejects(t.api.assignJob(job.id, (await makeTech(t, ["water"])).id, true), /no Florida Electrical license/);
     },
   },
   {
@@ -438,10 +438,10 @@ export const CASES = [
 
   // ---------------------------------------------------------------- Assignment
   {
-    id: "AS1", section: "Assignment", name: "Mold job to a technician who doesn't list mold", expect: "Asks to confirm; assigns once confirmed",
+    id: "AS1", section: "Assignment", name: "Water damage job to a technician who doesn't list it", expect: "Asks to confirm; assigns once confirmed",
     run: async (t) => {
-      const tech = await makeTech(t, ["water"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["hvac"]);
+      const job = await phoneJob(t, "water-damage");
       await t.rejects(t.api.assignJob(job.id, tech.id), /Confirm to assign anyway/);
       const d = await t.accepts(t.api.assignJob(job.id, tech.id, true));
       t.ok(d.status === "assigned", `Status ${d.status}`);
@@ -449,16 +449,16 @@ export const CASES = [
   },
   {
     id: "AS2", section: "Assignment", name: "Phone job with a foreign customer number", expect: "Refused: US numbers only",
-    run: (t) => t.rejects(t.api.createJob({ name: t.unique("Intl "), phone: "+52 55 1234 5678", street: "123 SW 8th St", zip_code: "33130", service_code: "mold", language: "en" }), /US phone number/),
+    run: (t) => t.rejects(t.api.createJob({ name: t.unique("Intl "), phone: "+52 55 1234 5678", street: "123 SW 8th St", zip_code: "33130", service_code: "water-damage", language: "en" }), /US phone number/),
   },
   {
     id: "AS3", section: "Assignment", name: "Technician with a foreign number", expect: "Refused: US numbers only",
-    run: (t) => t.rejects(t.api.createTechnician({ name: t.unique("Intl "), phone: "+923052544605", trades: ["mold"] }), /US phone number/),
+    run: (t) => t.rejects(t.api.createTechnician({ name: t.unique("Intl "), phone: "+923052544605", trades: ["water"] }), /US phone number/),
   },
   {
     id: "AS4", section: "Assignment", name: "Phone job with an address the lookup can't find", expect: "Allowed for dispatchers, flagged; \u201cI confirmed it\u201d clears it",
     run: async (t) => {
-      const job = await phoneJob(t, "mold", { street: "9 Nowhere Ln" });
+      const job = await phoneJob(t, "water-damage", { street: "9 Nowhere Ln" });
       t.ok(job.address_verified === false, `Address status ${job.address_verified}`);
       const d = await t.accepts(t.api.confirmAddress(job.id));
       t.ok(d.address_verified === true, "Still flagged");
@@ -467,7 +467,7 @@ export const CASES = [
   {
     id: "AS5", section: "Assignment", name: "Phone job outside the service area (33301)", expect: "Allowed for dispatchers, flagged as outside the area",
     run: async (t) => {
-      const job = await phoneJob(t, "mold", { zip_code: "33301" });
+      const job = await phoneJob(t, "water-damage", { zip_code: "33301" });
       t.ok((job.address_note || "").includes("outside the service area"), `Note: ${job.address_note}`);
     },
   },
@@ -477,8 +477,8 @@ export const CASES = [
     id: "TV1", section: "Technician view", name: "Full job: On my way \u2192 Arrived \u2192 Done",
     expect: "Each tap updates the board and the customer's tracking page",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.assignJob(job.id, tech.id));
       const token = tokenOf(tech.link);
       const tracking = tokenOf(job.tracking_url);
@@ -494,8 +494,8 @@ export const CASES = [
   {
     id: "TV2", section: "Technician view", name: "Skip a step (Assigned \u2192 Arrived)", expect: "Refused",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.assignJob(job.id, tech.id));
       return t.rejects(t.api.setTechJobStatus(tokenOf(tech.link), job.id, "arrived"), /409|Refresh/);
     },
@@ -503,9 +503,9 @@ export const CASES = [
   {
     id: "TV3", section: "Technician view", name: "Another technician's link", expect: "Doesn't see the job and can't change it",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
-      const other = await makeTech(t, ["mold"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["water"]);
+      const other = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.assignJob(job.id, tech.id));
       const seen = await t.accepts(t.api.getTechJobs(tokenOf(other.link)));
       t.ok(!seen.jobs.some((j) => j.id === job.id), "The other technician can see it");
@@ -515,7 +515,7 @@ export const CASES = [
   {
     id: "TV4", section: "Technician view", name: "Dispatcher presses New link", expect: "The old link stops working at once",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
+      const tech = await makeTech(t, ["water"]);
       const fresh = await t.accepts(t.api.regenerateTechLink(tech.id));
       await t.rejects(t.api.getTechJobs(tokenOf(tech.link)), /404|no longer active/);
       await t.accepts(t.api.getTechJobs(tokenOf(fresh.link)));
@@ -524,8 +524,8 @@ export const CASES = [
   {
     id: "TV5", section: "Technician view", name: "Notes for the technician", expect: "Appear on the technician's page",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.assignJob(job.id, tech.id));
       await t.accepts(t.api.updateJob(job.id, { dispatcher_notes: "Gate 4411" }));
       const view = await t.accepts(t.api.getTechJobs(tokenOf(tech.link)));
@@ -537,8 +537,8 @@ export const CASES = [
   {
     id: "DI1", section: "Dispatcher actions", name: "Unassign", expect: "Back to New, technician removed",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.assignJob(job.id, tech.id));
       const d = await t.accepts(t.api.unassignJob(job.id));
       t.ok(d.status === "new" && !d.technician, `Status ${d.status}`);
@@ -547,7 +547,7 @@ export const CASES = [
   {
     id: "DI2", section: "Dispatcher actions", name: "Cancel with a reason, then reopen", expect: "Customer sees Cancelled; reopen puts it back",
     run: async (t) => {
-      const job = await phoneJob(t, "mold");
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.setJobStatus(job.id, "cancelled", "Customer fixed it"));
       const tr = await t.api.getTracking(tokenOf(job.tracking_url));
       t.ok(tr.status === "cancelled", `Tracking: ${tr.status}`);
@@ -558,8 +558,8 @@ export const CASES = [
   {
     id: "DI3", section: "Dispatcher actions", name: "Assign a cancelled job", expect: "Refused: reopen it first",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.setJobStatus(job.id, "cancelled", "test"));
       return t.rejects(t.api.assignJob(job.id, tech.id), /closed/);
     },
@@ -570,7 +570,7 @@ export const CASES = [
     id: "DEL1", section: "Deleting", name: "Delete a cancelled job: wrong password, then the right one",
     expect: "Wrong password refused; right password deletes it and its tracking link stops working",
     run: async (t) => {
-      const job = await phoneJob(t, "mold");
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.setJobStatus(job.id, "cancelled", "test"));
       await t.rejects(t.api.deleteJob(job.id, "wrong-password"), /403|password isn't right/);
       await t.accepts(t.api.deleteJob(job.id, t.ownerPassword));
@@ -580,14 +580,14 @@ export const CASES = [
   },
   {
     id: "DEL2", section: "Deleting", name: "Delete a job that isn't cancelled", expect: "Refused: only cancelled jobs can be deleted",
-    run: async (t) => t.rejects(t.api.deleteJob((await phoneJob(t, "mold")).id, t.ownerPassword), /Only cancelled/),
+    run: async (t) => t.rejects(t.api.deleteJob((await phoneJob(t, "water-damage")).id, t.ownerPassword), /Only cancelled/),
   },
   {
     id: "DEL3", section: "Deleting", name: "Delete a technician: active first, then deactivated",
     expect: "Refused while active; deleted once deactivated; their past job keeps their name",
     run: async (t) => {
-      const tech = await makeTech(t, ["mold"]);
-      const job = await phoneJob(t, "mold");
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.assignJob(job.id, tech.id));
       await t.accepts(t.api.setJobStatus(job.id, "done"));
       await t.rejects(t.api.deleteTechnician(tech.id, t.ownerPassword), /Deactivate/);
@@ -602,7 +602,7 @@ export const CASES = [
     id: "DEL4", section: "Deleting", name: "Coordinator tries to delete a cancelled job", expect: "Refused: only the owner can delete",
     only: ["server"], skipWhy: "The demo has only the owner login",
     run: async (t) => {
-      const job = await phoneJob(t, "mold");
+      const job = await phoneJob(t, "water-damage");
       await t.accepts(t.api.setJobStatus(job.id, "cancelled", "test"));
       return t.asCoordinator(() => t.rejects(t.api.deleteJob(job.id, t.coordinatorPassword), /403|Only the owner/));
     },
@@ -679,5 +679,36 @@ export const CASES = [
       t.ok(out.licenses.some((l) => l.number === number), "Not saved");
       return `Saved ${number}`;
     },
+  },
+
+  // ---------------------------------------------------------------- Mold (licensed: MRSR)
+  {
+    id: "MO1", section: "Mold", name: "Mold job to a technician with no mold license", expect: "Blocked: no Florida Mold mitigation license",
+    run: async (t) => t.rejects(t.api.assignJob((await phoneJob(t, "mold")).id, (await makeTech(t, ["mold"])).id), /no Florida Mold mitigation license on record/),
+  },
+  {
+    id: "MO2", section: "Mold", name: "Mold remediator license, short number like DBPR's (MRSR1342)", expect: "Saved; once verified, the mold job can be assigned",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const number = `MRSR${digits7().slice(0, 4).replace(/^0/, "1")}`;
+      const out = await t.accepts(t.api.addLicense(tech.id, { trade: "mold", license_type: "MRSR", number, expires_on: days(400) }));
+      await t.accepts(t.api.verifyLicense(tech.id, out.licenses[0].id));
+      await t.accepts(t.api.assignJob((await phoneJob(t, "mold")).id, tech.id));
+      return `Saved ${number} and assigned`;
+    },
+  },
+  {
+    id: "MO3", section: "Mold", name: "Mold number typed with leading zeros (MRSR0000017)", expect: "Saved as MRSR17, the way DBPR lists it",
+    run: async (t) => {
+      const tech = await makeTech(t, ["mold"]);
+      const n = String(Number(digits7().slice(0, 4)) || 17);
+      const out = await t.accepts(t.api.addLicense(tech.id, { trade: "mold", license_type: "MRSR", number: `MRSR0000${n}`, expires_on: days(400) }));
+      t.ok(out.licenses[0].number === `MRSR${n}`, `Saved as ${out.licenses[0].number}`);
+      return `Saved as ${out.licenses[0].number}`;
+    },
+  },
+  {
+    id: "MO4", section: "Mold", name: "Mold assessor license (MRSA) for a mold job", expect: "Refused: only Mold Remediator (MRSR) counts",
+    run: async (t) => t.rejects(t.api.addLicense((await makeTech(t, ["mold"])).id, { trade: "mold", license_type: "MRSA", number: "MRSA4", expires_on: days(400) }), /MRSR \(Mold Remediator\)/),
   },
 ];
