@@ -62,7 +62,15 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
           sudo apt-get install -y age busybox postgresql-client-16
+          # /usr/bin/pg_dump is a wrapper that runs the NEWEST version installed, and the runner
+          # image already ships a later one, so installing 16 is not enough: put its own binaries
+          # first on PATH.
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+
+      - name: Check the client really is 16
+        run: |
           pg_dump --version
+          pg_dump --version | grep -q " 16\." || { echo "pg_dump is not 16; dumps would not restore into the server"; exit 1; }
       - run: pip install s3cmd "moto[server]" -r backend/requirements.txt
       - name: Create the app's schema
         working-directory: backend
