@@ -53,11 +53,11 @@ FIELDS = 22
 CLASS_TRADE = {code: trade for trade, codes in LICENSE_TYPES.items() for code in codes}
 
 STATUS_REASON = {
-    ("C", "I"): "is Current but Inactive on DBPR, so it does not allow work.",
-    ("P", "A"): "is on probation with DBPR.",
-    ("P", "I"): "is on probation and inactive with DBPR.",
-    ("S", "A"): "is suspended by DBPR.",
-    ("S", "I"): "is suspended and inactive with DBPR.",
+    ("C", "I"): "is Current but Inactive, so it does not allow work.",
+    ("P", "A"): "is on probation.",
+    ("P", "I"): "is on probation and inactive.",
+    ("S", "A"): "is suspended.",
+    ("S", "I"): "is suspended and inactive.",
 }
 
 
