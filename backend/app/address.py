@@ -22,8 +22,22 @@ log = logging.getLogger("address")
 AREA_FILE = Path(__file__).parent / "data" / "service_area.json"
 
 
+def _area_data() -> dict:
+    return json.loads(AREA_FILE.read_text(encoding="utf-8"))
+
+
 def service_zips() -> set[str]:
-    return set(json.loads(AREA_FILE.read_text(encoding="utf-8"))["zips"])
+    return set(_area_data()["zips"])
+
+
+def area_of(zip_code: str | None) -> str | None:
+    """Which county we serve this ZIP in (Miami-Dade, Broward, Lee, Hillsborough), or None."""
+    if not zip_code:
+        return None
+    for county, zips in _area_data().get("areas", {}).items():
+        if zip_code in zips:
+            return county
+    return None
 
 
 def clean_zip(raw: str) -> str | None:

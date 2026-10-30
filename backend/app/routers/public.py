@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import address as addr
-from .. import push
+from .. import location, push
 from ..config import settings
 from ..db import get_db
 from ..jobs import log
@@ -28,6 +28,7 @@ def config():
         "whatsapp_mode": settings.whatsapp_mode,
         "address_strict": settings.address_strict,
         "push_key": settings.vapid_public_key if push.enabled() else None,
+        "maps_key": settings.google_maps_browser_key or None,
         "international_phones": settings.allow_international_phones,
         "trades": TRADES,
     }
@@ -115,7 +116,9 @@ def track(token: str, db: Session = Depends(get_db)):
     if not job:
         raise HTTPException(status_code=404, detail="We couldn't find this request.")
     tech = job.technician if job.status not in ("new",) else None
-    return {
+    live = location.snapshot(db, job)
+    there = location.destination(job) if live else None
+    out = {
         "code": job.code,
         "status": job.status,
         "language": job.language,
@@ -133,7 +136,13 @@ def track(token: str, db: Session = Depends(get_db)):
         "cancelled_at": iso(job.cancelled_at),
         "company_phone": settings.company_phone,
         "company_name": settings.company_name,
+        "location": live,
+        "destination": there,
     }
+    job_id = job.id
+    db.commit()  # done with the database before (maybe) asking Google
+    out["eta"] = location.eta(job_id, live, there)
+    return out
 
 
 @router.get("/media/{name}")

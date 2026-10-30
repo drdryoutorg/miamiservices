@@ -132,9 +132,11 @@ export const CASES = [
       return "Stored as 33128";
     },
   },
+  // We serve Miami-Dade, Broward, Lee and Hillsborough (residential ZIPs only).
   ...[
-    ["33301", "Fort Lauderdale (Broward)"], ["33020", "Hollywood (Broward)"], ["33037", "Key Largo (Monroe)"],
-    ["10001", "New York"], ["33101", "Miami PO-box-only ZIP"],
+    ["33401", "West Palm Beach (Palm Beach)"], ["34102", "Naples (Collier)"], ["33701", "St. Petersburg (Pinellas)"],
+    ["33544", "Wesley Chapel (Pasco)"], ["33037", "Key Largo (Monroe)"], ["10001", "New York"],
+    ["33101", "Miami PO-box-only ZIP"], ["33302", "Fort Lauderdale PO-box-only ZIP"],
   ].map(([zip, name], i) => ({
     id: `A${i + 1}`, section: "Service area", name: `${name}: ${zip}`,
     expect: "\u201cWe don't cover this ZIP\u201d (check and send both refuse)",
@@ -144,14 +146,29 @@ export const CASES = [
       return t.rejects(t.api.createRequest(req({ name: t.unique("Area "), street: "123 Main St", zip_code: zip })), /out_of_area/);
     },
   })),
-  ...[["33130", "Miami"], ["33139", "Miami Beach"], ["33186", "Kendall"], ["33015", "Miami Gardens"], ["33195", "Miami (the ZIP added after the dataset check)"]].map(([zip, name], i) => ({
-    id: `A${i + 6}`, section: "Service area", name: `${name}: ${zip}`, expect: "In the area, accepted",
+  ...[
+    ["33130", "Miami"], ["33139", "Miami Beach"], ["33186", "Kendall"], ["33015", "Miami Gardens"], ["33195", "Miami (the ZIP added after the dataset check)"],
+    ["33301", "Fort Lauderdale (Broward)"], ["33020", "Hollywood (Broward)"], ["33065", "Coral Springs (Broward)"],
+    ["33901", "Fort Myers (Lee)"], ["33904", "Cape Coral (Lee)"],
+    ["33602", "Tampa (Hillsborough)"], ["33511", "Brandon (Hillsborough)"],
+  ].map(([zip, name], i) => ({
+    id: `A${i + 9}`, section: "Service area", name: `${name}: ${zip}`, expect: "In the area, accepted",
     run: async (t) => {
       const check = await t.accepts(t.api.checkAddress("123 Main St", zip));
       t.ok(check.in_area === true, "The address check says it's outside the area");
       await t.accepts(t.api.createRequest(req({ name: t.unique("Area "), street: "123 Main St", zip_code: zip })));
     },
   })),
+  {
+    id: "A21", section: "Service area", name: "A request in Tampa (33602) on the dispatch board", expect: "The job shows its county: Hillsborough",
+    run: async (t) => {
+      const name = t.unique("Tampa ");
+      await t.accepts(t.api.createRequest(req({ name, street: "123 Main St", zip_code: "33602" })));
+      const job = await findJob(t, name);
+      t.ok(job.area === "Hillsborough", `Shows ${job.area}`);
+      return "Shows Hillsborough";
+    },
+  },
 
   // ---------------------------------------------------------------- Address lookup
   {
@@ -465,9 +482,9 @@ export const CASES = [
     },
   },
   {
-    id: "AS5", section: "Assignment", name: "Phone job outside the service area (33301)", expect: "Allowed for dispatchers, flagged as outside the area",
+    id: "AS5", section: "Assignment", name: "Phone job outside the service area (33401, West Palm Beach)", expect: "Allowed for dispatchers, flagged as outside the area",
     run: async (t) => {
-      const job = await phoneJob(t, "water-damage", { zip_code: "33301" });
+      const job = await phoneJob(t, "water-damage", { zip_code: "33401" });
       t.ok((job.address_note || "").includes("outside the service area"), `Note: ${job.address_note}`);
     },
   },
@@ -710,5 +727,61 @@ export const CASES = [
   {
     id: "MO4", section: "Mold", name: "Mold assessor license (MRSA) for a mold job", expect: "Refused: only Mold Remediator (MRSR) counts",
     run: async (t) => t.rejects(t.api.addLicense((await makeTech(t, ["mold"])).id, { trade: "mold", license_type: "MRSA", number: "MRSA4", expires_on: days(400) }), /MRSR \(Mold Remediator\)/),
+  },
+
+  // ---------------------------------------------------------------- Live location (GPS)
+  {
+    id: "GP1", section: "Live location", name: "Phone sends a position before the technician is on the way",
+    expect: "Refused: shared only while on the way",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      return t.rejects(t.api.sendTechLocation(tokenOf(tech.link), { lat: 25.8, lon: -80.2 }), /only while you're on the way/);
+    },
+  },
+  {
+    id: "GP2", section: "Live location", name: "On the way: the customer's tracking page and the dispatcher's map",
+    expect: "Both show the position and an arrival time",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      const token = tokenOf(tech.link);
+      await t.accepts(t.api.setTechJobStatus(token, job.id, "en_route"));
+      await t.accepts(t.api.sendTechLocation(token, { lat: 25.8, lon: -80.2, accuracy: 10 }));
+      const tr = await t.accepts(t.api.getTracking(tokenOf(job.tracking_url)));
+      t.ok(tr.location?.lat === 25.8 && tr.location.fresh, `Tracking location: ${JSON.stringify(tr.location)}`);
+      t.ok(tr.eta?.minutes >= 1, `Arrival time: ${JSON.stringify(tr.eta)}`);
+      const map = await t.accepts(t.api.getLocations());
+      t.ok(map.on_the_way.some((r) => r.job.id === job.id && r.location?.lat === 25.8), "Not on the dispatcher's map");
+      return `About ${tr.eta.minutes} min away (${tr.eta.source})`;
+    },
+  },
+  {
+    id: "GP3", section: "Live location", name: "Technician arrives", expect: "The position disappears and the phone can't keep sending",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      const token = tokenOf(tech.link);
+      await t.accepts(t.api.setTechJobStatus(token, job.id, "en_route"));
+      await t.accepts(t.api.sendTechLocation(token, { lat: 25.8, lon: -80.2 }));
+      await t.accepts(t.api.setTechJobStatus(token, job.id, "arrived"));
+      const tr = await t.accepts(t.api.getTracking(tokenOf(job.tracking_url)));
+      t.ok(tr.location == null, "The position is still shown");
+      return t.rejects(t.api.sendTechLocation(token, { lat: 25.8, lon: -80.2 }), /only while you're on the way/);
+    },
+  },
+  {
+    id: "GP4", section: "Live location", name: "Position that isn't on Earth (latitude 95)", expect: "Refused",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      const token = tokenOf(tech.link);
+      await t.accepts(t.api.setTechJobStatus(token, job.id, "en_route"));
+      return t.rejects(t.api.sendTechLocation(token, { lat: 95, lon: -80.2 }), /422|real position|less than or equal/);
+    },
   },
 ];

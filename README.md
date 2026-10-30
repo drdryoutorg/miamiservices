@@ -78,9 +78,11 @@ who doesn't list that trade asks the dispatcher to confirm first.
 
 ## Address and phone checks
 
-1. **Service area:** the ZIP must be 5 digits and listed in `backend/app/data/service_area.json`
-   (every home-delivery ZIP in Miami-Dade County; PO-box ZIPs are left out; **confirm with Ernesto**
-   whether they also cover any of Broward). Customers outside it see a clear message with the phone number.
+1. **Service area:** the ZIP must be 5 digits and listed in `backend/app/data/service_area.json`:
+   every home-delivery ZIP in **Miami-Dade (80), Broward (55), Lee (32) and Hillsborough (51)** counties,
+   218 in all. PO-box ZIPs are left out. Customers outside it see a clear message with the phone number.
+   Each job shows its county on the dispatch board, in the job panel and in the assign dialog, so a
+   Tampa job doesn't go to a Miami technician by mistake.
 2. **House number:** the street must start with the house or building number (`123 SW 8th St`).
 3. **Street lookup:** the address is checked in the free US Census Bureau geocoder (no API key).
    With `ADDRESS_STRICT=true` (default), customers can only send an address it finds; otherwise they're
@@ -287,8 +289,19 @@ WAL archiving would close that to seconds; it is worth adding when the platform 
 
 ## Changing the service area
 
-Edit the ZIP list in `backend/app/data/service_area.json`, then redeploy. If you change it, also update
-the copy in `frontend/src/api/demo.js` so the clickable demo matches (production doesn't use that copy).
+`backend/app/data/service_area.json` has two parts: `areas` (each county's ZIPs, used to show the county)
+and `zips` (all of them together, used by the address check). Keep both in step, then redeploy. The lists
+come from USPS ZIP data in the `zipcodes` Python package, keeping only home-delivery (`STANDARD`) ZIPs:
+
+```python
+import zipcodes
+sorted(z["zip_code"] for z in zipcodes.filter_by(state="FL", county="Broward County")
+       if z["zip_code_type"] == "STANDARD")
+```
+
+A few ZIPs cross a county line; each is listed under its main county. Also update the copy in
+`frontend/src/api/demo.js` so the clickable demo matches (production doesn't use that copy);
+`backend/tests/test_areas.py` fails if the two ever differ.
 
 ## Changing the services list
 
@@ -324,6 +337,27 @@ Notes:
   addresses, so a subscription can't be used to make the server contact anything else.
 - Phones can delay notifications in battery-saving or Focus modes. For a job that needs a reply, the
   WhatsApp message (and a call) is still the backup.
+
+## Live location (GPS)
+
+While a job is **On the way**, the technician's jobs page shares their phone's position (about every
+10 seconds while moving, every 30 seconds when stopped). The customer's tracking page then shows a map
+with the technician and their home, and "Arrives in about N min". Dispatchers see everyone on the way
+under **Map**, and the job panel shows the arrival time.
+
+- **Privacy:** positions are shared only while a job is On the way. Only the latest position is stored
+  (`tech_locations`, one row per technician). It is deleted as soon as they arrive, finish or the job is
+  cancelled, anything older than a day is purged, and it is never included in backups. A customer sees the
+  position only for their own job.
+- **Arrival time:** Google's Routes API with live traffic when `GOOGLE_ROUTES_SERVER_KEY` is set (cached for a
+  minute per job, so refreshes don't each cost a request); otherwise an estimate from the distance. If Google
+  fails, the estimate is used.
+- **Maps:** Google Maps JavaScript API with `GOOGLE_MAPS_BROWSER_KEY`. If the key is missing or refused, pages
+  show the arrival time without a map.
+- **The iPhone limit:** a website can only use the location while its page is on screen. If the technician
+  switches to Google Maps or Waze to navigate, sharing pauses and the customer sees "Last known location,
+  N min ago". Continuous tracking during navigation needs a native technician app (planned for the full
+  platform).
 
 ## WhatsApp
 

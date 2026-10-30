@@ -164,3 +164,12 @@ class CardIn(Trimmed):
     trade: Literal["hvac", "electrical", "plumbing"]
     number: str = Field(min_length=3, max_length=40)
     expires_on: date
+
+
+class LocationIn(BaseModel):
+    """A position from the technician's phone (browser geolocation)."""
+
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    accuracy: float | None = Field(default=None, ge=0, le=100000)
+    heading: float | None = Field(default=None, ge=0, le=360)

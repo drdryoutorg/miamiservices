@@ -27,6 +27,34 @@ export default function TechPage({ token }) {
   const [push, setPush] = useState("checking"); // checking | off | on | home | unsupported
   const [pushMsg, setPushMsg] = useState("");
   const canPush = !!pushKey && pushSupported();
+  const [sharing, setSharing] = useState(""); // "" | on | denied | off
+  const onTheWay = !!data?.jobs.some((j) => j.status === "en_route");
+
+  // Live location: only while a job is On the way, and only while this page is open.
+  // Sends when they've moved ~50 m (at most every 10 s), plus a heartbeat every 30 s.
+  useEffect(() => {
+    if (!onTheWay || !("geolocation" in navigator)) { setSharing(""); return undefined; }
+    let last = null;
+    let lastSent = 0;
+    const send = (pos) => api.sendTechLocation(token, pos)
+      .then(() => setSharing("on"))
+      .catch((e) => { if (e.status !== 409) setSharing("off"); });
+    const watch = navigator.geolocation.watchPosition((p) => {
+      const { latitude: lat, longitude: lon, accuracy } = p.coords;
+      const heading = Number.isFinite(p.coords.heading) && p.coords.heading >= 0 ? p.coords.heading : null;
+      const moved = last ? Math.hypot((lat - last.lat) * 111, (lon - last.lon) * 100) : Infinity; // km, Florida
+      const now = Date.now();
+      last = { lat, lon, accuracy: Number.isFinite(accuracy) ? Math.min(accuracy, 100000) : null, heading };
+      if (moved < 0.05 && now - lastSent < 30000) return;
+      if (now - lastSent < 10000) return;
+      lastSent = now;
+      send(last);
+    }, (err) => setSharing(err.code === 1 ? "denied" : "off"), { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+    const heartbeat = setInterval(() => {
+      if (last && Date.now() - lastSent >= 30000) { lastSent = Date.now(); send(last); }
+    }, 10000);
+    return () => { navigator.geolocation.clearWatch(watch); clearInterval(heartbeat); };
+  }, [onTheWay, token]);
 
   useEffect(() => {
     if (!DEMO) setManifest(`/api/tech/${token}/manifest.webmanifest`);
@@ -218,6 +246,11 @@ export default function TechPage({ token }) {
         {pushMsg && <p className="text-center text-sm font-semibold text-muted" role="status">{pushMsg}</p>}
         <ErrorNote>{actionError}</ErrorNote>
 
+        {onTheWay && sharing && (
+          <p role="status" className={`rounded-xl px-4 py-3 text-[15px] ${sharing === "on" ? "bg-tide/10 text-ink" : "bg-st-arrived/10 font-medium text-ink"}`}>
+            {t(sharing === "on" ? "share_on" : sharing === "denied" ? "share_denied" : "share_off")}
+          </p>
+        )}
         {data && !open.length && (
           <div className="rounded-xl border border-dashed border-line px-5 py-10 text-center text-lg text-muted">{t("no_jobs")}</div>
         )}

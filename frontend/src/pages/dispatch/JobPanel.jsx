@@ -129,6 +129,7 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAss
               <div>
                 <p className="text-lg font-semibold">{job.customer_name}</p>
                 <p className="mt-1 text-[15px]">{job.address}</p>
+                {job.area && <p className="text-sm text-muted">{job.area} County</p>}
                 {job.address_verified !== true && (
                   <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="font-semibold text-danger">{job.address_verified === false ? "Address not found" : "Address not checked"}</span>
@@ -182,6 +183,14 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAss
                   );
                 })}
               </ol>
+              {job.live && (
+                <p className="mt-3 text-sm">
+                  <span className="font-semibold">{job.live.eta ? `About ${job.live.eta.minutes} min away` : "On the way"}</span>
+                  <span className={job.live.fresh ? "text-muted" : "font-medium text-st-arrived"}>
+                    {", "}{job.live.fresh ? `location updated ${job.live.age_seconds < 60 ? "just now" : `${Math.round(job.live.age_seconds / 60)} min ago`}` : `last location ${Math.round(job.live.age_seconds / 60)} min ago`}
+                  </span>
+                </p>
+              )}
               {assigned && NEXT[job.status] && (
                 <div className="mt-4 flex items-center gap-3">
                   <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act("step", () => api.setJobStatus(job.id, NEXT[job.status]))}>

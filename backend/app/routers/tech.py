@@ -13,7 +13,9 @@ from ..db import get_db
 from ..jobs import STATUS_LABELS, TECH_NEXT, apply_status, log
 from ..models import ACTIVE_ASSIGNED, Job, Technician, utcnow
 from .. import push
-from ..schemas import PushEndpointIn, PushSubIn, TechStatusIn
+from .. import location
+from ..ratelimit import limit
+from ..schemas import LocationIn, PushEndpointIn, PushSubIn, TechStatusIn
 from ..serializers import iso, photo_url, service_out
 
 router = APIRouter(prefix="/api/tech", tags=["technician"])
@@ -136,3 +138,15 @@ def tech_manifest(token: str, db: Session = Depends(get_db)):
         },
         media_type="application/manifest+json",
     )
+
+
+@router.post("/{token}/location")
+def tech_location(token: str, data: LocationIn, request: Request, db: Session = Depends(get_db)):
+    """The technician's phone sends its position while a job is On the way (never otherwise)."""
+    tech = tech_from_token(token, db)
+    limit(request, f"location-{tech.id}", 40, 60, "Too many location updates.")
+    if not location.has_job_on_the_way(db, tech.id):
+        raise HTTPException(status_code=409, detail="Location is shared only while you're on the way to a job.")
+    location.save(db, tech.id, data.lat, data.lon, data.accuracy, data.heading)
+    db.commit()
+    return {"ok": True}

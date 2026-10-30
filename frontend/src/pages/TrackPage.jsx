@@ -4,13 +4,16 @@ import { Avatar, Button, LangToggle, LinkButton, Spinner, Wordmark } from "../co
 import { Phone, TradeIcon, X } from "../components/icons";
 import { useLang } from "../lib/i18n";
 import { prettyPhone, timeOf, tradeLabel } from "../lib/format";
+import LiveMap from "../components/LiveMap";
 
 const STEPS = ["new", "assigned", "en_route", "arrived", "done"];
 
 export default function TrackPage({ token }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
+  const [mapsKey, setMapsKey] = useState(null);
   const { lang, setLang, t } = useLang(data?.language);
+  useEffect(() => { api.getConfig().then((c) => setMapsKey(c.maps_key || null)).catch(() => {}); }, []);
 
   const load = useCallback(() => {
     api.getTracking(token)
@@ -60,6 +63,27 @@ export default function TrackPage({ token }) {
             </h1>
             {data.status === "new" && <p className="mt-3 text-lg text-muted">{t("sub_new")}</p>}
             {data.status === "cancelled" && <p className="mt-3 text-lg text-muted">{t("sub_cancelled")}</p>}
+
+            {data.status === "en_route" && data.location && (
+              <section className="mt-6" aria-label={t("status_en_route")}>
+                {data.eta && (
+                  <p className="text-2xl font-bold tracking-tight">
+                    {data.eta.minutes <= 1 ? t("eta_now") : t("eta", { n: data.eta.minutes })}
+                    {data.eta.source === "traffic" && <span className="ml-2 text-base font-medium text-muted">{t("eta_traffic")}</span>}
+                  </p>
+                )}
+                <p className={`mt-1 text-sm ${data.location.fresh ? "text-muted" : "font-medium text-st-arrived"}`}>
+                  {t(data.location.fresh ? "loc_fresh" : "loc_stale", {
+                    ago: data.location.age_seconds < 60 ? t("just_now") : t("min_ago", { n: Math.round(data.location.age_seconds / 60) }),
+                  })}
+                </p>
+                <LiveMap mapsKey={mapsKey} label={t("status_en_route")} className="mt-4 h-64 sm:h-80"
+                  points={[
+                    { id: "tech", kind: "tech", lat: data.location.lat, lon: data.location.lon, name: tech?.name },
+                    ...(data.destination ? [{ id: "home", kind: "home", lat: data.destination.lat, lon: data.destination.lon, name: "" }] : []),
+                  ]} />
+              </section>
+            )}
 
             {tech && data.status !== "cancelled" && (
               <section className="mt-6 flex items-center gap-4 rounded-xl border border-line bg-surface p-4" aria-label={t("your_tech")}>

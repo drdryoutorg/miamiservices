@@ -1,8 +1,8 @@
 {
- "ran_at": "2026-10-29T15:06:32.502Z",
- "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification.",
+ "ran_at": "2026-10-30T21:48:06.672Z",
+ "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification. No Google keys: arrival times came from the distance estimate.",
  "summary": {
-  "pass": 99,
+  "pass": 114,
   "fail": 0,
   "skip": 0
  },
@@ -155,17 +155,17 @@
   {
    "id": "A6",
    "status": "pass",
-   "got": "As expected"
+   "got": "Refused: out_of_area"
   },
   {
    "id": "A7",
    "status": "pass",
-   "got": "As expected"
+   "got": "Refused: out_of_area"
   },
   {
    "id": "A8",
    "status": "pass",
-   "got": "As expected"
+   "got": "Refused: out_of_area"
   },
   {
    "id": "A9",
@@ -176,6 +176,61 @@
    "id": "A10",
    "status": "pass",
    "got": "As expected"
+  },
+  {
+   "id": "A11",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A12",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A13",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A14",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A15",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A16",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A17",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A18",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A19",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A20",
+   "status": "pass",
+   "got": "As expected"
+  },
+  {
+   "id": "A21",
+   "status": "pass",
+   "got": "Shows Hillsborough"
   },
   {
    "id": "L1",
@@ -240,7 +295,7 @@
   {
    "id": "T1",
    "status": "pass",
-   "got": "MR-1022: new, Spanish"
+   "got": "MR-1030: new, Spanish"
   },
   {
    "id": "T2",
@@ -295,12 +350,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC2162388 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC1953745 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC1361767"
+   "got": "Saved as EC9649206"
   },
   {
    "id": "LC7",
@@ -315,12 +370,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC2114660 expired on 2026-10-26."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC3970416 expired on 2026-10-27."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC5975974 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC6968299 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -345,12 +400,12 @@
   {
    "id": "LC15",
    "status": "pass",
-   "got": "Refused: Tech LC15-1 is assigned to MR-1030 (Electrical). This change would leave that job without a valid license. Reassign or close MR-1030 first."
+   "got": "Refused: Tech LC15-1 is assigned to MR-1038 (Electrical). This change would leave that job without a valid license. Reassign or close MR-1038 first."
   },
   {
    "id": "LC16",
    "status": "pass",
-   "got": "Refused: Tech LC16-1 is assigned to MR-1031 (Electrical). This change would leave that job without a valid license. Reassign or close MR-1031 first."
+   "got": "Refused: Tech LC16-1 is assigned to MR-1039 (Electrical). This change would leave that job without a valid license. Reassign or close MR-1039 first."
   },
   {
    "id": "LC17",
@@ -445,7 +500,7 @@
   {
    "id": "DEL3",
    "status": "pass",
-   "got": "Deleted; MR-1046 still shows Tech DEL3-1"
+   "got": "Deleted; MR-1054 still shows Tech DEL3-1"
   },
   {
    "id": "DEL4",
@@ -465,12 +520,12 @@
   {
    "id": "HY3",
    "status": "pass",
-   "got": "Refused: CFC1686554 is already on file for Shama Construction. Add the technician to it instead."
+   "got": "Refused: CFC5249739 is already on file for Shama Construction. Add the technician to it instead."
   },
   {
    "id": "HY4",
    "status": "pass",
-   "got": "Refused: Tech HY4-1 is assigned to MR-1051 (Plumbing). This change would leave that job without a valid license. Reassign or close MR-1051 first."
+   "got": "Refused: Tech HY4-1 is assigned to MR-1059 (Plumbing). This change would leave that job without a valid license. Reassign or close MR-1059 first."
   },
   {
    "id": "HY5",
@@ -480,7 +535,7 @@
   {
    "id": "HY6",
    "status": "pass",
-   "got": "Saved CACA87220"
+   "got": "Saved CACA80715"
   },
   {
    "id": "MO1",
@@ -490,23 +545,158 @@
   {
    "id": "MO2",
    "status": "pass",
-   "got": "Saved MRSR2201 and assigned"
+   "got": "Saved MRSR4070 and assigned"
   },
   {
    "id": "MO3",
    "status": "pass",
-   "got": "Saved as MRSR9530"
+   "got": "Saved as MRSR5037"
   },
   {
    "id": "MO4",
    "status": "pass",
    "got": "Refused: Mold mitigation licenses must be one of: MRSR (Mold Remediator)."
+  },
+  {
+   "id": "GP1",
+   "status": "pass",
+   "got": "Refused: Location is shared only while you're on the way to a job."
+  },
+  {
+   "id": "GP2",
+   "status": "pass",
+   "got": "About 7 min away (estimate)"
+  },
+  {
+   "id": "GP3",
+   "status": "pass",
+   "got": "Refused: Location is shared only while you're on the way to a job."
+  },
+  {
+   "id": "GP4",
+   "status": "pass",
+   "got": "Refused: lat: Input should be less than or equal to 90"
   }
  ],
  "pytest": {
-  "total": 121,
-  "passed": 121,
+  "total": 154,
+  "passed": 154,
   "tests": [
+   {
+    "file": "test_areas",
+    "name": "test_four_counties_no_overlap",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33130-Miami-Dade]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33039-Miami-Dade]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33301-Broward]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33020-Broward]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33065-Broward]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33901-Lee]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33904-Lee]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[34135-Lee]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33602-Hillsborough]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33511-Hillsborough]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_cities_in_each_county[33566-Hillsborough]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[33401-West Palm Beach, Palm Beach County]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[34102-Naples, Collier]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[33701-St. Petersburg, Pinellas]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[33544-Wesley Chapel, Pasco]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[33037-Key Largo, Monroe]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[32801-Orlando]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[33302-Fort Lauderdale PO boxes]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[33601-Tampa PO boxes]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_outside_the_area[33902-Fort Myers PO boxes]",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_demo_uses_the_same_zips",
+    "status": "pass"
+   },
+   {
+    "file": "test_areas",
+    "name": "test_jobs_carry_their_county",
+    "status": "pass"
+   },
    {
     "file": "test_dbpr",
     "name": "test_a_number_the_state_does_not_have_is_refused",
@@ -700,6 +890,56 @@
    {
     "file": "test_licenses",
     "name": "test_old_badly_formatted_license_cannot_be_verified",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_shared_only_while_on_the_way",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_position_is_deleted_when_they_arrive",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_cancelling_also_forgets_the_position",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_other_customers_never_see_it",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_old_positions_fade_then_disappear",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_bad_positions_and_dead_links_are_refused",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_arrival_time_uses_google_when_the_server_key_is_set",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_google_failure_falls_back_to_the_estimate",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_browser_maps_key_is_public_config",
+    "status": "pass"
+   },
+   {
+    "file": "test_location",
+    "name": "test_estimate_math",
     "status": "pass"
    },
    {

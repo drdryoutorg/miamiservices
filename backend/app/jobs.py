@@ -36,6 +36,12 @@ def apply_status(job: Job, status: str, reason: str | None = None) -> None:
                 setattr(job, field, None)
     job.status = status
     job.updated_at = now
+    if status != "en_route" and job.technician_id:
+        from sqlalchemy.orm import object_session
+        from .location import forget_if_idle
+        session = object_session(job)
+        if session is not None:
+            forget_if_idle(session, job.technician_id, except_job=job.id)
 
 
 def log(job: Job, actor: str, kind: str, detail: str) -> None:

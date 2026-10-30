@@ -55,15 +55,15 @@ def test_real_street_in_a_zip_we_dont_serve_is_refused(client, census, monkeypat
         resp = real(url, params=params, timeout=timeout)
         data = resp.json()
         for m in data["result"]["addressMatches"]:
-            m["addressComponents"]["zip"] = "33301"
-            m["addressComponents"]["city"] = "FORT LAUDERDALE"
+            m["addressComponents"]["zip"] = "33401"
+            m["addressComponents"]["city"] = "WEST PALM BEACH"
         import httpx
         return httpx.Response(200, json=data, request=resp.request)
 
     monkeypatch.setattr("app.address.httpx.get", elsewhere)
-    check = client.post("/api/address/check", json={"street": "1 Las Olas Blvd", "zip_code": "33130"}).json()
-    assert check["in_area"] is False and check["zip"] == "33301"
-    r = send(client, street="1 Las Olas Blvd")
+    check = client.post("/api/address/check", json={"street": "100 Clematis St", "zip_code": "33130"}).json()
+    assert check["in_area"] is False and check["zip"] == "33401"
+    r = send(client, street="100 Clematis St")
     assert r.status_code == 422 and r.json()["detail"] == "out_of_area"
 
 

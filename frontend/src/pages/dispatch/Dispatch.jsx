@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { Button, ErrorNote, Field, Input, Spinner, Wordmark } from "../../components/ui";
 import { DEMO } from "../../lib/router";
 import Board from "./Board";
+import LiveMapPage from "./LiveMapPage";
 import Technicians from "./Technicians";
 
 function Login({ onDone }) {
@@ -79,6 +80,7 @@ export default function Dispatch() {
           </svg>
           <nav className="flex gap-6" aria-label="Sections">
             {navItem("jobs", "Jobs")}
+            {navItem("map", "Map")}
             {navItem("techs", "Technicians")}
           </nav>
           <div className="ml-auto flex items-center gap-3">
@@ -91,7 +93,9 @@ export default function Dispatch() {
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
-        {tab === "jobs" ? <Board onAuthError={onAuthError} user={user} /> : <Technicians onAuthError={onAuthError} user={user} />}
+        {tab === "jobs" ? <Board onAuthError={onAuthError} user={user} />
+          : tab === "map" ? <LiveMapPage onAuthError={onAuthError} />
+          : <Technicians onAuthError={onAuthError} user={user} />}
       </main>
     </div>
   );

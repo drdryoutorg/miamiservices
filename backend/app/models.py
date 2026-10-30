@@ -131,6 +131,19 @@ class JourneymanCard(Base):
     technician: Mapped[Technician] = relationship(back_populates="cards")
 
 
+class TechLocation(Base):
+    """A technician's latest position, shared from their phone only while a job is On the way.
+    One row per technician, overwritten each time; no history is kept."""
+
+    __tablename__ = "tech_locations"
+    technician_id: Mapped[int] = mapped_column(ForeignKey("technicians.id", ondelete="CASCADE"), primary_key=True)
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+    accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    heading: Mapped[float | None] = mapped_column(Float, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AuditLog(Base):
     """Permanent record of changes to technicians and their licenses: who, what, when."""
 

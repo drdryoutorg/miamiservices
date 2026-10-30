@@ -12,7 +12,7 @@ const KEY = "mr-demo-v8";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
-  address_strict: true, international_phones: false, push_key: null }; // no phone notifications in the demo
+  address_strict: true, international_phones: false, push_key: null, maps_key: null }; // no notifications or Google map in the demo
 
 const SERVICES = [
   { code: "ac-repair", trade: "hvac", name_en: "AC not working / heating", name_es: "Aire acondicionado no funciona / calefacción" },
@@ -29,12 +29,27 @@ const LICENSE_TYPES = {
 };
 const DBPR_URL = "https://www.myfloridalicense.com/";
 const LICENSE_MAX_DAYS_AHEAD = 800;
-// Same list as backend/app/data/service_area.json (the demo can't read backend files).
-const SERVICE_ZIPS = new Set(("33010 33012 33013 33014 33015 33016 33018 33030 33031 33032 33033 33034 33035 33039 " +
-  "33054 33055 33056 33109 33122 33125 33126 33127 33128 33129 33130 33131 33132 33133 33134 33135 33136 33137 33138 " +
-  "33139 33140 33141 33142 33143 33144 33145 33146 33147 33149 33150 33154 33155 33156 33157 33158 33160 33161 33162 " +
-  "33165 33166 33167 33168 33169 33170 33172 33173 33174 33175 33176 33177 33178 33179 33180 33181 33182 33183 33184 " +
-  "33185 33186 33187 33189 33190 33193 33194 33195 33196").split(" "));
+// Same lists as backend/app/data/service_area.json (the demo can't read backend files;
+// backend/tests/test_areas.py fails if they ever differ).
+const AREAS = {
+  "Miami-Dade": ("33010 33012 33013 33014 33015 33016 33018 33030 33031 33032 33033 33034 33035 33039 33054 33055 " +
+    "33056 33109 33122 33125 33126 33127 33128 33129 33130 33131 33132 33133 33134 33135 33136 33137 " +
+    "33138 33139 33140 33141 33142 33143 33144 33145 33146 33147 33149 33150 33154 33155 33156 33157 " +
+    "33158 33160 33161 33162 33165 33166 33167 33168 33169 33170 33172 33173 33174 33175 33176 33177 " +
+    "33178 33179 33180 33181 33182 33183 33184 33185 33186 33187 33189 33190 33193 33194 33195 33196").split(" "),
+  "Broward": ("33004 33009 33019 33020 33021 33023 33024 33025 33026 33027 33028 33029 33060 33062 33063 33064 " +
+    "33065 33066 33067 33068 33069 33071 33073 33076 33301 33304 33305 33306 33308 33309 33311 33312 " +
+    "33313 33314 33315 33316 33317 33319 33321 33322 33323 33324 33325 33326 33327 33328 33330 33331 " +
+    "33332 33334 33351 33388 33394 33441 33442").split(" "),
+  "Lee": ("33901 33903 33904 33905 33907 33908 33909 33912 33913 33914 33916 33917 33919 33920 33922 33928 " +
+    "33931 33936 33956 33957 33966 33967 33971 33972 33973 33974 33976 33990 33991 33993 34134 34135").split(" "),
+  "Hillsborough": ("33510 33511 33527 33534 33547 33548 33549 33556 33558 33559 33563 33565 33566 33567 33569 33570 " +
+    "33572 33573 33578 33579 33584 33592 33594 33596 33598 33602 33603 33604 33605 33606 33607 33609 " +
+    "33610 33611 33612 33613 33614 33615 33616 33617 33618 33619 33621 33624 33625 33626 33629 33634 " +
+    "33635 33637 33647").split(" "),
+};
+const SERVICE_ZIPS = new Set(Object.values(AREAS).flat());
+const areaOf = (zip) => Object.keys(AREAS).find((county) => AREAS[county].includes(zip)) ?? null;
 
 const STATUS_LABELS = { new: "New", assigned: "Assigned", en_route: "On the way", arrived: "Arrived", done: "Done", cancelled: "Cancelled" };
 const FLOW = ["new", "assigned", "en_route", "arrived", "done"];
@@ -267,6 +282,42 @@ function applyStatus(job, status, reason) {
   }
   job.status = status;
   job.updated_at = t;
+  // Leaving On the way forgets the technician's position (unless another job is still on the way).
+  if (status !== "en_route" && job.technician_id && !db.jobs.some((x) => x !== job && x.technician_id === job.technician_id && x.status === "en_route")) {
+    if (db.locations) delete db.locations[job.technician_id];
+  }
+}
+
+// ---------- Live location (same rules as backend/app/location.py) ----------
+const FRESH_S = 300;
+const SHOW_S = 3600;
+function kmBetween(a, b) {
+  const r = 6371;
+  const rad = (d) => (d * Math.PI) / 180;
+  const dp = rad(b.lat - a.lat);
+  const dl = rad(b.lon - a.lon);
+  const h = Math.sin(dp / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dl / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(h));
+}
+function estimateEta(here, there) {
+  const km = kmBetween(here, there) * 1.35;
+  return { minutes: Math.max(1, Math.ceil((km / 45) * 60)), distance_km: Math.round(km * 10) / 10, source: "estimate" };
+}
+function liveFor(j) {
+  if (j.status !== "en_route" || !j.technician_id) return null;
+  const there = j.lat != null && j.lon != null ? { lat: j.lat, lon: j.lon } : null;
+  let loc = (db.locations || {})[j.technician_id];
+  if (!loc && there) {
+    // Demo only: with no real phone sending positions, pretend they drive in from ~6 km away over 20 minutes.
+    const p = Math.min(1, (Date.now() - new Date(j.en_route_at).getTime()) / (20 * 60000));
+    loc = { lat: there.lat + 0.045 * (1 - p), lon: there.lon + 0.03 * (1 - p), updated_at: now() };
+  }
+  if (!loc) return null;
+  const age = Math.max(0, Math.round((Date.now() - new Date(loc.updated_at).getTime()) / 1000));
+  if (age > SHOW_S) return null;
+  const location = { lat: loc.lat, lon: loc.lon, accuracy_m: loc.accuracy_m ?? null, heading: loc.heading ?? null,
+    updated_at: loc.updated_at, age_seconds: age, fresh: age <= FRESH_S };
+  return { location, destination: there, eta: there ? estimateEta(location, there) : null };
 }
 
 function log(job, actor, kind, detail) {
@@ -309,7 +360,7 @@ const techOut = (t) => ({
 
 function jobOut(j) {
   const { events, tracking_token, service_code, technician_id, ...rest } = j;
-  return { ...clone(rest), service: serviceOf(service_code), technician: jobTech(j), tracking_url: trackingUrl(j) };
+  return { ...clone(rest), service: serviceOf(service_code), technician: jobTech(j), area: areaOf(j.zip_code), tracking_url: trackingUrl(j) };
 }
 
 function manualLinks(j) {
@@ -331,7 +382,9 @@ function manualLinks(j) {
 function detail(j) {
   const candidates = db.technicians.filter((t) => t.active).map((t) => ({ ...techSummary(t), active_jobs: activeCount(t.id), ...check(t, j.trade) }));
   candidates.sort((a, b) => (a.hard_block - b.hard_block) || (a.needs_confirm - b.needs_confirm) || (a.active_jobs - b.active_jobs) || a.name.localeCompare(b.name));
-  return { ...jobOut(j), events: clone(j.events), candidates, whatsapp: manualLinks(j), whatsapp_mode: "manual" };
+  const live = liveFor(j);
+  return { ...jobOut(j), events: clone(j.events), candidates, whatsapp: manualLinks(j), whatsapp_mode: "manual",
+    live: live ? { ...live.location, destination: live.destination, eta: live.eta } : null };
 }
 
 function ownerWithPassword(password) {
@@ -450,7 +503,30 @@ export const demoApi = {
       technician: t ? { name: t.name, trades: t.trades, photo_url: t.photo_url } : null,
       created_at: j.created_at, assigned_at: j.assigned_at, en_route_at: j.en_route_at, arrived_at: j.arrived_at, done_at: j.done_at, cancelled_at: j.cancelled_at,
       company_phone: CONFIG.company_phone, company_name: CONFIG.company_name,
+      location: liveFor(j)?.location ?? null, destination: liveFor(j)?.destination ?? null, eta: liveFor(j)?.eta ?? null,
     };
+  }),
+  sendTechLocation: (token, pos) => run(() => {
+    const t = db.technicians.find((x) => x.access_token === token && x.active);
+    if (!t) fail(404, "This link is no longer active. Ask dispatch for a new one.");
+    if (!(pos.lat >= -90 && pos.lat <= 90 && pos.lon >= -180 && pos.lon <= 180)) fail(422, "That isn't a real position.");
+    if (!db.jobs.some((j) => j.technician_id === t.id && j.status === "en_route")) fail(409, "Location is shared only while you're on the way to a job.");
+    db.locations = db.locations || {};
+    db.locations[t.id] = { lat: pos.lat, lon: pos.lon, accuracy_m: pos.accuracy ?? null, heading: pos.heading ?? null, updated_at: now() };
+    return { ok: true };
+  }),
+  getLocations: () => run(() => {
+    requireSession();
+    const rows = db.jobs.filter((j) => j.status === "en_route").map((j) => {
+      const t = techById(j.technician_id);
+      const live = liveFor(j);
+      return {
+        job: { id: j.id, code: j.code, customer_name: j.customer_name, address: j.address, area: areaOf(j.zip_code), en_route_at: j.en_route_at },
+        technician: t ? { id: t.id, name: t.name, photo_url: t.photo_url } : null,
+        location: live?.location ?? null, destination: live?.destination ?? null, eta: live?.eta ?? null,
+      };
+    });
+    return { on_the_way: rows, maps_key: null };
   }),
 
   login: (email, password) => run(() => {

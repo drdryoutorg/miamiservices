@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     # Tests only: extra push hosts to accept (comma separated). Never set in production.
     push_test_hosts: str = ""
 
+    # Google Maps. The browser key draws maps (restrict it to our websites and the Maps JavaScript
+    # API). The server key asks the Routes API for traffic-aware arrival times (restrict it to the
+    # droplet's IP and the Routes API). Without the server key, arrival times are estimated from
+    # distance; without the browser key, the tracking page shows the arrival time without a map.
+    google_maps_browser_key: str = ""
+    google_routes_server_key: str = ""
+
     whatsapp_mode: str = "manual"
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""

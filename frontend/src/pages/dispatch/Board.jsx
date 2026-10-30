@@ -71,6 +71,12 @@ function Waiting({ job, now }) {
   );
 }
 
+// The county a job is in (we serve four, up to 200+ miles apart), so the right technician gets it.
+function AreaTag({ area }) {
+  if (!area) return null;
+  return <span className="shrink-0 rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-xs font-semibold text-muted">{area}</span>;
+}
+
 function TechCell({ tech }) {
   if (!tech) return <span className="text-sm text-muted">Not assigned</span>;
   return (
@@ -95,7 +101,7 @@ function JobTable({ jobs, now, onOpen, onAssign, onDelete, canDelete }) {
             {j.status === "new" ? <Waiting job={j} now={now} /> : <p className="text-sm text-muted">{timeOf(j.updated_at)}</p>}
           </div>
           <div className="min-w-0">
-            <p className="truncate font-medium">{j.customer_name}</p>
+            <p className="flex min-w-0 items-center gap-2"><span className="truncate font-medium">{j.customer_name}</span><AreaTag area={j.area} /></p>
             <p className="truncate text-sm text-muted">{j.address}</p>
           </div>
           <p className="flex min-w-0 items-center gap-2 text-[15px]">
@@ -120,7 +126,7 @@ function JobCards({ jobs, now, onOpen, onAssign, onDelete, canDelete }) {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <button className="font-semibold tabular-nums" onClick={(e) => { e.stopPropagation(); onOpen(j.id); }} aria-label={`Open ${j.code}`}>{j.code}</button>
-                <p className="mt-0.5 truncate font-medium">{j.customer_name}</p>
+                <p className="mt-0.5 flex min-w-0 items-center gap-2"><span className="truncate font-medium">{j.customer_name}</span><AreaTag area={j.area} /></p>
               </div>
               {j.status === "new" ? <Waiting job={j} now={now} /> : <StatusPill status={j.status} />}
             </div>

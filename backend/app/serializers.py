@@ -105,6 +105,11 @@ def job_tech(j: Job) -> dict | None:
     return None
 
 
+def job_area(j: Job) -> str | None:
+    from .address import area_of
+    return area_of(j.zip_code)
+
+
 def job_out(j: Job) -> dict:
     return {
         "id": j.id,
@@ -128,6 +133,7 @@ def job_out(j: Job) -> dict:
         "dispatcher_notes": j.dispatcher_notes,
         "cancel_reason": j.cancel_reason,
         "notify_problem": j.notify_problem,
+        "area": job_area(j),
         "technician": job_tech(j),
         "tracking_url": tracking_url(j),
         "created_at": iso(j.created_at),
@@ -155,4 +161,15 @@ def job_detail(j: Job, technicians: list[Technician], active_counts: dict[int, i
         "candidates": candidates,
         "whatsapp": manual_links(j),
         "whatsapp_mode": settings.whatsapp_mode,
+        "live": live_out(j),
     }
+
+
+def live_out(j: Job) -> dict | None:
+    """Position and arrival time while On the way (for the dispatcher's job panel)."""
+    from sqlalchemy.orm import object_session
+    from . import location
+    snap = location.snapshot(object_session(j), j)
+    if not snap:
+        return None
+    return {**snap, "destination": location.destination(j), "eta": location.eta(j.id, snap, location.destination(j))}

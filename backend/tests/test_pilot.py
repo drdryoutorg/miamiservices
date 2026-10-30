@@ -299,13 +299,13 @@ def test_address_check_endpoint(client):
     missing = client.post("/api/address/check", json={"street": "9 Nowhere Ln", "zip_code": "33130"}).json()
     assert missing["verified"] is False
     assert client.post("/api/address/check", json={"street": "1 A St", "zip_code": "3313"}).json()["zip_valid"] is False
-    away = client.post("/api/address/check", json={"street": "1 Las Olas Blvd", "zip_code": "33301"}).json()
+    away = client.post("/api/address/check", json={"street": "100 Clematis St", "zip_code": "33401"}).json()
     assert away["zip_valid"] and away["in_area"] is False
 
 
 def test_customer_outside_service_area_is_refused(client, staff):
     r = client.post("/api/requests", json={
-        "name": "Fort Lauderdale", "phone": "9545550100", "street": "1 Las Olas Blvd", "zip_code": "33301",
+        "name": "West Palm Beach", "phone": "5615550100", "street": "100 Clematis St", "zip_code": "33401",
         "service_code": "mold", "description": "mold in bathroom",
     })
     assert r.status_code == 422 and r.json()["detail"] == "out_of_area"
@@ -348,7 +348,7 @@ def test_zip_mismatch_is_noted(client, staff):
 
 def test_dispatcher_can_enter_out_of_area_but_it_is_flagged(staff):
     r = staff.post("/api/jobs", json={
-        "name": "Broward Client", "phone": "9545550100", "street": "1 Las Olas Blvd", "zip_code": "33301",
+        "name": "Palm Beach Client", "phone": "5615550100", "street": "100 Clematis St", "zip_code": "33401",
         "service_code": "mold", "description": "", "language": "en",
     })
     assert r.status_code == 201

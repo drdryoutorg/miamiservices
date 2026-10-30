@@ -682,3 +682,26 @@ def delete_card(tech_id: int, card_id: int, user: User = Depends(current_user), 
     audit(db, user, "card_removed", tech, f"Removed {card.county} {trade_label(card.trade)} journeyman card {card.number}.")
     db.commit()
     return tech_response(db, tech)
+
+
+
+# ---------- Live map: technicians on the way ----------
+
+@router.get("/locations")
+def live_locations(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from .. import location
+    from ..serializers import photo_url
+    jobs = db.scalars(select(Job).where(Job.status == "en_route").order_by(Job.en_route_at)).all()
+    rows = []
+    for j in jobs:
+        rows.append({
+            "job": {"id": j.id, "code": j.code, "customer_name": j.customer_name, "address": j.address,
+                    "area": job_out(j)["area"], "en_route_at": j.en_route_at.isoformat() if j.en_route_at else None},
+            "technician": {"id": j.technician.id, "name": j.technician.name, "photo_url": photo_url(j.technician)} if j.technician else None,
+            "location": location.snapshot(db, j),
+            "destination": location.destination(j),
+        })
+    db.commit()  # done with the database before (maybe) asking Google
+    for r in rows:
+        r["eta"] = location.eta(r["job"]["id"], r["location"], r["destination"])
+    return {"on_the_way": rows, "maps_key": settings.google_maps_browser_key or None}

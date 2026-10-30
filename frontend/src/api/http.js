@@ -84,5 +84,7 @@ export const httpApi = {
   pushSubscribe: (sub) => req("POST", "/api/push", sub),
   pushUnsubscribe: (endpoint) => req("DELETE", "/api/push", { endpoint }),
   pushTest: () => req("POST", "/api/push/test"),
+  sendTechLocation: (token, pos) => req("POST", `/api/tech/${enc(token)}/location`, pos),
+  getLocations: () => req("GET", "/api/locations"),
   setTechJobStatus: (token, jobId, status) => req("POST", `/api/tech/${enc(token)}/jobs/${jobId}/status`, { status }),
 };

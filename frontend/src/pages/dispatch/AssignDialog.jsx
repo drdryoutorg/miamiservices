@@ -62,7 +62,7 @@ export default function AssignDialog({ job, onClose, onAssigned }) {
   return (
     <Modal open={!!job} onClose={onClose}
       title={done ? `${job?.code} assigned to ${tech?.name}` : `Assign ${job?.code ?? ""}`}
-      subtitle={job ? `${tradeLabel(job.trade)}, ${job.customer_name}` : ""}>
+      subtitle={job ? `${tradeLabel(job.trade)}, ${job.customer_name}${job.area ? `, ${job.area}` : ""}` : ""}>
       <div className="px-5 py-5 sm:px-6">
         <ErrorNote>{error}</ErrorNote>
         {!detail && !error && <div className="py-10 text-center text-muted"><Spinner /></div>}
