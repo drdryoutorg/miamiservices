@@ -59,7 +59,7 @@ export default function LiveMapPage({ onAuthError }) {
                   </div>
                   <p className="mt-3 text-[15px] font-semibold">
                     {r.eta ? (r.eta.minutes <= 1 ? "Arriving now" : `About ${r.eta.minutes} min away`) : r.location ? "Arrival time unknown (address not on the map)" : "Waiting for their location"}
-                    {r.eta?.source === "traffic" && <span className="ml-1.5 text-sm font-normal text-muted">with traffic</span>}
+                    {r.eta?.source === "traffic" && <span className="ml-1.5 whitespace-nowrap text-sm font-normal text-muted">with traffic</span>}
                   </p>
                   {r.location && (
                     <p className={`text-sm ${r.location.fresh ? "text-muted" : "font-medium text-st-arrived"}`}>
