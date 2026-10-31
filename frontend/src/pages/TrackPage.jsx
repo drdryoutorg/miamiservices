@@ -69,7 +69,8 @@ export default function TrackPage({ token }) {
                 {data.eta && (
                   <p className="text-2xl font-bold tracking-tight">
                     {data.eta.minutes <= 1 ? t("eta_now") : t("eta", { n: data.eta.minutes })}
-                    {data.eta.source === "traffic" && <span className="ml-2 whitespace-nowrap text-base font-medium text-muted">{t("eta_traffic")}</span>}
+                    {/* On a phone the suffix takes its own line, so "N min" never breaks away from the sentence. */}
+                    {data.eta.source === "traffic" && <span className="block whitespace-nowrap text-base font-medium text-muted sm:ml-2 sm:inline">{t("eta_traffic")}</span>}
                   </p>
                 )}
                 <p className={`mt-1 text-sm ${data.location.fresh ? "text-muted" : "font-medium text-st-arrived"}`}>
