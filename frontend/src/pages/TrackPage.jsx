@@ -1,10 +1,86 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Avatar, Button, LangToggle, LinkButton, Spinner, Wordmark } from "../components/ui";
-import { Phone, TradeIcon, X } from "../components/icons";
+import { Check, Phone, TradeIcon, X } from "../components/icons";
 import { useLang } from "../lib/i18n";
 import { prettyPhone, timeOf, tradeLabel } from "../lib/format";
 import LiveMap from "../components/LiveMap";
+import { loadPayPal, usd } from "../lib/paypal";
+import { DEMO } from "../lib/router";
+
+// Paying when the job is done. PayPal's own buttons; our server sets the amount and confirms the
+// payment with PayPal before it counts.
+function PaySection({ token, payment, paypalId, lang, t, onPaid }) {
+  const box = useRef(null);
+  const [state, setState] = useState("idle"); // idle | loading | ready | paying | error
+  const [err, setErr] = useState("");
+  const amount = usd(payment.amount_cents || 0);
+  const live = payment.can_pay && paypalId && !DEMO;
+
+  useEffect(() => {
+    if (!live) return undefined;
+    let gone = false;
+    setState("loading");
+    loadPayPal(paypalId, lang).then((pp) => {
+      if (gone || !box.current) return;
+      box.current.innerHTML = "";
+      pp.Buttons({
+        style: { layout: "vertical", shape: "rect", label: "pay", height: 48 },
+        createOrder: async () => {
+          setErr("");
+          try { return (await api.payOrder(token)).order_id; } catch (e) { setErr(e.message); throw e; }
+        },
+        onApprove: async (d) => {
+          setState("paying");
+          try { await api.payCapture(token, d.orderID); onPaid(); } catch (e) { setErr(e.message); setState("ready"); }
+        },
+        onError: () => setErr(t("pay_error")),
+      }).render(box.current).then(() => { if (!gone) setState("ready"); });
+    }).catch(() => { if (!gone) setState("error"); });
+    return () => { gone = true; };
+  }, [live, paypalId, token]); // eslint-disable-line
+
+  if (payment.status === "no_price") return null;
+  if (payment.status === "paid") {
+    return (
+      <section className="mt-6 flex items-center gap-3 rounded-xl border border-st-done/30 bg-st-done/[0.07] p-4" aria-label={t("pay_title")}>
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-st-done/15 text-st-done"><Check size={22} /></span>
+        <p className="text-lg font-semibold">{t("paid", { amount })}</p>
+      </section>
+    );
+  }
+  if (payment.status === "pending") {
+    return <p className="mt-6 rounded-xl border border-line bg-surface p-4 text-[15px]">{t("pay_pending", { amount })}</p>;
+  }
+  return (
+    <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label={t("pay_title")}>
+      <p className="text-sm font-semibold text-muted">{t("pay_title")}</p>
+      <p className="mt-1 text-3xl font-bold tracking-tight tabular-nums">{amount}</p>
+      {payment.status === "refunded" && <p className="mt-1 text-sm text-muted">{t("pay_refunded")}</p>}
+      {payment.can_pay ? (
+        <>
+          <p className="mt-1 text-sm text-muted">{t("pay_note")}</p>
+          {DEMO ? (
+            <Button size="lg" className="mt-4 w-full" disabled={state === "paying"} onClick={async () => {
+              setState("paying");
+              try { const o = await api.payOrder(token); await api.payCapture(token, o.order_id); onPaid(); }
+              catch (e) { setErr(e.message); setState("idle"); }
+            }}>{t("pay_demo", { amount })}</Button>
+          ) : (
+            <>
+              {(state === "loading" || state === "paying") && <div className="mt-4 text-center text-muted"><Spinner /></div>}
+              {state === "error" && <p className="mt-4 text-[15px] font-medium text-danger">{t("pay_unavailable")}</p>}
+              <div ref={box} className={`mt-4 ${state === "paying" ? "pointer-events-none opacity-50" : ""}`} />
+            </>
+          )}
+          {err && <p role="alert" className="mt-3 text-sm font-medium text-danger">{err}</p>}
+        </>
+      ) : (
+        <p className="mt-2 text-[15px] text-muted">{t("pay_offline", { amount })}</p>
+      )}
+    </section>
+  );
+}
 
 const STEPS = ["new", "assigned", "en_route", "arrived", "done"];
 
@@ -12,8 +88,11 @@ export default function TrackPage({ token }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [mapsKey, setMapsKey] = useState(null);
+  const [paypalId, setPaypalId] = useState(null);
   const { lang, setLang, t } = useLang(data?.language);
-  useEffect(() => { api.getConfig().then((c) => setMapsKey(c.maps_key || null)).catch(() => {}); }, []);
+  useEffect(() => {
+    api.getConfig().then((c) => { setMapsKey(c.maps_key || null); setPaypalId(c.paypal_client_id || null); }).catch(() => {});
+  }, []);
 
   const load = useCallback(() => {
     api.getTracking(token)
@@ -63,6 +142,10 @@ export default function TrackPage({ token }) {
             </h1>
             {data.status === "new" && <p className="mt-3 text-lg text-muted">{t("sub_new")}</p>}
             {data.status === "cancelled" && <p className="mt-3 text-lg text-muted">{t("sub_cancelled")}</p>}
+
+            {data.status === "done" && data.payment && (
+              <PaySection token={token} payment={data.payment} paypalId={paypalId} lang={lang} t={t} onPaid={load} />
+            )}
 
             {data.status === "en_route" && data.location && (
               <section className="mt-6" aria-label={t("status_en_route")}>

@@ -48,6 +48,23 @@ function TradePicker({ value, onChange }) {
   );
 }
 
+function AreaPicker({ value, onChange, areas }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Counties">
+      {areas.map((a) => {
+        const on = value.includes(a);
+        return (
+          <button key={a} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((v) => v !== a) : [...value, a])}
+            className={`inline-flex h-9 items-center rounded-full border px-3 text-sm font-medium transition-colors duration-150 ${
+              on ? "border-ink bg-ink text-paper" : "border-line bg-surface text-ink hover:border-ink/40"}`}>
+            {a}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function LicenseForm({ initial, licenseTypes, onSave, onCancel, busy, company = false }) {
   const firstCode = (trade) => Object.keys(licenseTypes[trade] ?? {})[0] ?? "";
   const [f, setF] = useState(initial
@@ -190,9 +207,9 @@ function Block({ title, children, aside }) {
   );
 }
 
-function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, onSaved, onDeleted }) {
+function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, onSaved, onDeleted, areas = [] }) {
   const [t, setT] = useState(tech);
-  const [form, setForm] = useState({ name: tech.name, phone: tech.phone, trades: tech.trades });
+  const [form, setForm] = useState({ name: tech.name, phone: tech.phone, trades: tech.trades, areas: tech.areas ?? [], available: tech.available ?? true });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [licEdit, setLicEdit] = useState(null);
@@ -218,7 +235,7 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
     try {
       const out = await fn();
       setT(out);
-      setForm({ name: out.name, phone: out.phone, trades: out.trades });
+      setForm({ name: out.name, phone: out.phone, trades: out.trades, areas: out.areas ?? [], available: out.available ?? true });
       onSaved();
       loadHistory();
       return true;
@@ -230,7 +247,9 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
     }
   }
 
-  const dirty = form.name !== t.name || form.phone !== t.phone || form.trades.slice().sort().join() !== t.trades.slice().sort().join();
+  const same = (a, b) => a.slice().sort().join() === b.slice().sort().join();
+  const dirty = form.name !== t.name || form.phone !== t.phone || !same(form.trades, t.trades) || !same(form.areas, t.areas ?? [])
+    || form.available !== (t.available ?? true);
   const token = t.link.split("/").pop();
   const linkMsg = `Hi ${t.name.split(" ")[0]}, this is your Miami Rescue 24/7 jobs page. Keep it on your home screen: ${t.link}`;
 
@@ -260,6 +279,17 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
                 <p className="mb-1.5 text-sm font-semibold">Trades</p>
                 <TradePicker value={form.trades} onChange={(trades) => setForm({ ...form, trades })} />
               </div>
+              <div>
+                <p className="mb-1.5 text-sm font-semibold">Counties they cover</p>
+                <AreaPicker areas={areas} value={form.areas} onChange={(a) => setForm({ ...form, areas: a })} />
+                {!form.areas.length && <p className="mt-1.5 text-sm text-st-arrived">Auto-assign skips them until at least one county is set.</p>}
+              </div>
+              <label className="flex items-center gap-3 text-[15px] font-medium">
+                <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--tide))]" checked={form.available}
+                  onChange={(e) => setForm({ ...form, available: e.target.checked })} />
+                Available for new jobs
+                <span className="text-sm font-normal text-muted">(they can switch this on their jobs page)</span>
+              </label>
               {dirty && <div className="flex justify-end"><Button type="submit" disabled={busy === "save" || !form.trades.length}>{busy === "save" ? <Spinner /> : "Save changes"}</Button></div>}
             </form>
           </Block>
@@ -555,8 +585,8 @@ function CompanyLicenses({ data, onChanged, onAdd }) {
   );
 }
 
-function NewTech({ onClose, onCreated }) {
-  const [f, setF] = useState({ name: "", phone: "", trades: [] });
+function NewTech({ onClose, onCreated, areas = [] }) {
+  const [f, setF] = useState({ name: "", phone: "", trades: [], areas: [] });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -570,6 +600,7 @@ function NewTech({ onClose, onCreated }) {
         <Field label="Name">{(p) => <Input {...p} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <Field label="Mobile (WhatsApp)">{(p) => <Input {...p} type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="305 234 5678" />}</Field>
         <div><p className="mb-1.5 text-sm font-semibold">Trades</p><TradePicker value={f.trades} onChange={(trades) => setF({ ...f, trades })} /></div>
+        <div><p className="mb-1.5 text-sm font-semibold">Counties they cover</p><AreaPicker areas={areas} value={f.areas} onChange={(a) => setF({ ...f, areas: a })} /></div>
         <p className="text-sm text-muted">You can add licenses and a photo next.</p>
         <ErrorNote>{error}</ErrorNote>
         <div className="flex justify-end gap-2">
@@ -587,6 +618,8 @@ export default function Technicians({ onAuthError, user }) {
   const [editing, setEditing] = useState(null);
   const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState("active");
+  const [areas, setAreas] = useState([]);
+  useEffect(() => { api.getConfig().then((c) => setAreas(c.areas || [])).catch(() => {}); }, []);
   const [companies, setCompanies] = useState(null);
   const [companyOpen, setCompanyOpen] = useState(undefined); // undefined closed, null new, object existing
   const loadCompanies = useCallback(() => { api.listCompanyLicenses().then(setCompanies).catch((e) => setError(e.message)); }, []);
@@ -645,8 +678,12 @@ export default function Technicians({ onAuthError, user }) {
                     className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-left transition-colors duration-150 hover:bg-ink/[0.025] md:grid-cols-[auto_minmax(0,1fr)_9.5rem_7rem_10rem_auto]">
                     <Avatar src={t.photo_url} name={t.name} size={44} />
                     <div className="min-w-0">
-                      <p className="truncate font-semibold">{t.name}</p>
-                      <p className="truncate text-sm text-muted">{t.trades.map((tr) => tradeLabel(tr)).join(", ")}</p>
+                      <p className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-semibold">{t.name}</span>
+                        {t.active && t.available === false && <span className="shrink-0 rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-xs font-semibold text-muted">Off duty</span>}
+                        {t.active && !t.areas?.length && <span className="shrink-0 rounded-md bg-st-arrived/10 px-1.5 py-0.5 text-xs font-semibold text-st-arrived">No county</span>}
+                      </p>
+                      <p className="truncate text-sm text-muted">{t.trades.map((tr) => tradeLabel(tr)).join(", ")}{t.areas?.length ? ` in ${t.areas.join(", ")}` : ""}</p>
                       <span className={`mt-1.5 inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold md:hidden ${TONE[st.tone]}`}>{st.label}</span>
                     </div>
                     <div className="hidden text-sm tabular-nums text-muted md:block">{prettyPhone(t.phone)}</div>
@@ -667,7 +704,7 @@ export default function Technicians({ onAuthError, user }) {
       )}
 
       {editing && (
-        <TechEditor key={editing.id} tech={editing} licenseTypes={data?.license_types ?? {}} canVerify={!!data?.can_verify}
+        <TechEditor key={editing.id} tech={editing} areas={areas} licenseTypes={data?.license_types ?? {}} canVerify={!!data?.can_verify}
           isOwner={user?.role === "owner"} dbprUrl={data?.dbpr_url ?? "https://www.myfloridalicense.com/"}
           onClose={() => setEditing(null)} onSaved={() => { load(); loadCompanies(); }} onDeleted={() => { setEditing(null); load(); }} />
       )}
@@ -676,7 +713,7 @@ export default function Technicians({ onAuthError, user }) {
           canVerify={!!companies?.can_verify} dbprUrl={companies?.dbpr_url ?? "https://www.myfloridalicense.com/"}
           onClose={() => setCompanyOpen(undefined)} onChanged={() => { loadCompanies(); load(); }} />
       )}
-      {adding && <NewTech onClose={() => setAdding(false)} onCreated={(t) => { setAdding(false); load(); setEditing(t); }} />}
+      {adding && <NewTech areas={areas} onClose={() => setAdding(false)} onCreated={(t) => { setAdding(false); load(); setEditing(t); }} />}
     </div>
   );
 }

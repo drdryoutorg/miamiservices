@@ -45,6 +45,8 @@ class Service(Base):
     name_es: Mapped[str] = mapped_column(String(120))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # Fixed price the customer pays when the job is done, in cents (from services.json "price_usd").
+    price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Technician(Base):
@@ -58,6 +60,11 @@ class Technician(Base):
     access_token: Mapped[str] = mapped_column(String(64), unique=True, index=True, default=new_token)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    # Counties they take jobs in (Miami-Dade, Broward, Lee, Hillsborough). Auto-dispatch only sends
+    # them jobs in these counties; empty means they're never auto-assigned.
+    areas: Mapped[list] = mapped_column(JSON, default=list)
+    # Their own switch on the jobs page (dispatchers can flip it too): off duty = no auto-assigned jobs.
+    available: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     licenses: Mapped[list["License"]] = relationship(
         back_populates="technician", cascade="all, delete-orphan", order_by="License.id"
     )
@@ -144,6 +151,36 @@ class TechLocation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Payment(Base):
+    """One PayPal checkout attempt for a job. Only a capture PayPal confirmed as COMPLETED, for the
+    expected amount in USD, makes the job paid."""
+
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(20), default="paypal")
+    mode: Mapped[str] = mapped_column(String(10))                 # sandbox | live
+    order_id: Mapped[str] = mapped_column(String(64), unique=True)
+    capture_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    status: Mapped[str] = mapped_column(String(20), default="created")  # created | completed | pending | refunded | failed
+    payer_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AppSetting(Base):
+    """Small switches that apply to the whole company (auto-dispatch on/off, its limits)."""
+
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
 class AuditLog(Base):
     """Permanent record of changes to technicians and their licenses: who, what, when."""
 
@@ -228,6 +265,13 @@ class Job(Base):
         ForeignKey("technicians.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # Kept so a job still shows who worked it after that technician is deleted.
+    # Set by a dispatcher when this job's price differs from the service's fixed price.
+    amount_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    auto_assigned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # A dispatcher assigned, reassigned or unassigned it by hand: auto-dispatch leaves it alone.
+    auto_hold: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Why auto-dispatch couldn't place it yet (shown on the board), e.g. "Every licensed technician in Broward is busy."
+    dispatch_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
     technician_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     dispatcher_notes: Mapped[str] = mapped_column(Text, default="")
     cancel_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
@@ -244,6 +288,7 @@ class Job(Base):
 
     service: Mapped[Service] = relationship()
     technician: Mapped[Technician | None] = relationship()
+    payments: Mapped[list["Payment"]] = relationship(cascade="all, delete-orphan", order_by="Payment.id")
     events: Mapped[list["JobEvent"]] = relationship(
         back_populates="job", cascade="all, delete-orphan", order_by="JobEvent.id"
     )

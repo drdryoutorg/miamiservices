@@ -70,6 +70,18 @@ class Settings(BaseSettings):
     google_maps_browser_key: str = ""
     google_routes_server_key: str = ""
 
+    # PayPal. PAYPAL_MODE picks which pair of keys is used: sandbox (test money) or live (real money).
+    # The client ID is public (it's in the page); the secret stays here, never in the browser.
+    # PAYPAL_WEBHOOK_ID comes from the webhook you add in the PayPal app (Developer dashboard).
+    paypal_mode: str = "sandbox"
+    paypal_test_client_id: str = ""
+    paypal_test_secret: str = ""
+    paypal_live_client_id: str = ""
+    paypal_live_secret: str = ""
+    paypal_webhook_id: str = ""
+    # Tests only: send PayPal API calls to a stand-in (scripts/fake-paypal.py). Never set in production.
+    paypal_api_base: str = ""
+
     whatsapp_mode: str = "manual"
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""

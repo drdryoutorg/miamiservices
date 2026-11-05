@@ -26,6 +26,8 @@ def sync_services(db: Session) -> None:
         service.trade = item["trade"]
         service.name_en = item["name_en"]
         service.name_es = item["name_es"]
+        price = item.get("price_usd")
+        service.price_cents = round(float(price) * 100) if price is not None else None
         service.sort_order = order
         service.active = True
     for service in db.scalars(select(Service).where(Service.code.not_in(codes))):

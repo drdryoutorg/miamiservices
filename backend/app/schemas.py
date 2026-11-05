@@ -1,7 +1,8 @@
+from decimal import Decimal
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import field_validator, BaseModel, ConfigDict, EmailStr, Field
 
 
 class Trimmed(BaseModel):
@@ -80,10 +81,25 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+def _check_areas(areas):
+    """Counties must be ones we serve (the keys of service_area.json)."""
+    if areas is None:
+        return areas
+    from .address import _area_data
+    known = set(_area_data().get("areas", {}))
+    bad = [a for a in areas if a not in known]
+    if bad:
+        raise ValueError(f"Unknown county: {', '.join(bad)}. Use: {', '.join(sorted(known))}.")
+    return sorted(set(areas))
+
+
 class TechnicianIn(Trimmed):
     name: str = Field(min_length=1, max_length=120)
     phone: str = Field(min_length=7, max_length=30)
     trades: list[Trade] = Field(min_length=1)
+    areas: list[str] = Field(default_factory=list)
+
+    _areas = field_validator("areas")(classmethod(lambda cls, v: _check_areas(v)))
 
 
 class TechnicianUpdateIn(Trimmed):
@@ -91,6 +107,10 @@ class TechnicianUpdateIn(Trimmed):
     phone: str | None = Field(default=None, min_length=7, max_length=30)
     trades: list[Trade] | None = Field(default=None, min_length=1)
     active: bool | None = None
+    areas: list[str] | None = None
+    available: bool | None = None
+
+    _areas = field_validator("areas")(classmethod(lambda cls, v: _check_areas(v)))
 
 
 class LicenseIn(Trimmed):
@@ -173,3 +193,22 @@ class LocationIn(BaseModel):
     lon: float = Field(ge=-180, le=180)
     accuracy: float | None = Field(default=None, ge=0, le=100000)
     heading: float | None = Field(default=None, ge=0, le=360)
+
+
+class DispatchSettingsIn(BaseModel):
+    on: bool | None = None
+    max_open_jobs: int | None = Field(default=None, ge=1, le=5)
+
+
+class AvailabilityIn(BaseModel):
+    available: bool
+
+
+class CaptureIn(BaseModel):
+    order_id: str = Field(min_length=5, max_length=64)
+
+
+class AmountIn(BaseModel):
+    """The job's price in dollars; null goes back to the service's fixed price."""
+
+    amount_usd: Decimal | None = Field(default=None, gt=0, le=100000, decimal_places=2)

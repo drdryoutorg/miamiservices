@@ -92,6 +92,8 @@ def tech_out(t: Technician, active_jobs: int = 0, states: dict | None = None) ->
         "licenses": [license_out(lic, states.get(lic.number)) for lic in t.licenses],
         "company_licenses": [company_license_out(cl, states.get(cl.number)) for cl in t.company_licenses],
         "cards": [card_out(c) for c in t.cards],
+        "areas": t.areas or [],
+        "available": t.available,
         "link": tech_url(t.access_token),
         "active_jobs": active_jobs,
     }
@@ -133,6 +135,10 @@ def job_out(j: Job) -> dict:
         "dispatcher_notes": j.dispatcher_notes,
         "cancel_reason": j.cancel_reason,
         "notify_problem": j.notify_problem,
+        "auto_assigned": j.auto_assigned,
+        "auto_hold": j.auto_hold,
+        "dispatch_note": j.dispatch_note,
+        "paid": any(p.status == "completed" for p in j.payments),
         "area": job_area(j),
         "technician": job_tech(j),
         "tracking_url": tracking_url(j),
@@ -162,7 +168,13 @@ def job_detail(j: Job, technicians: list[Technician], active_counts: dict[int, i
         "whatsapp": manual_links(j),
         "whatsapp_mode": settings.whatsapp_mode,
         "live": live_out(j),
+        "payment": _staff_payment(j),
     }
+
+
+def _staff_payment(j: Job) -> dict:
+    from . import billing
+    return billing.staff_view(j)
 
 
 def live_out(j: Job) -> dict | None:

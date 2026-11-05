@@ -1,7 +1,7 @@
 [
-  {"code": "ac-repair", "trade": "hvac", "name_en": "AC not working / heating", "name_es": "Aire acondicionado no funciona / calefacción"},
-  {"code": "electrical", "trade": "electrical", "name_en": "Electrical problem or new line (e.g. 220V)", "name_es": "Problema eléctrico o línea nueva (ej. 220V)"},
-  {"code": "plumbing", "trade": "plumbing", "name_en": "Plumbing, leak or burst pipe", "name_es": "Plomería, fuga o tubería rota"},
-  {"code": "water-damage", "trade": "water", "name_en": "Water damage / flooding", "name_es": "Daños por agua / inundación"},
-  {"code": "mold", "trade": "mold", "name_en": "Mold", "name_es": "Moho"}
+  {"code": "ac-repair", "trade": "hvac", "name_en": "AC not working / heating", "name_es": "Aire acondicionado no funciona / calefacción", "price_usd": 300},
+  {"code": "electrical", "trade": "electrical", "name_en": "Electrical problem or new line (e.g. 220V)", "name_es": "Problema eléctrico o línea nueva (ej. 220V)", "price_usd": 200},
+  {"code": "plumbing", "trade": "plumbing", "name_en": "Plumbing, leak or burst pipe", "name_es": "Plomería, fuga o tubería rota", "price_usd": 350},
+  {"code": "water-damage", "trade": "water", "name_en": "Water damage / flooding", "name_es": "Daños por agua / inundación", "price_usd": 2500},
+  {"code": "mold", "trade": "mold", "name_en": "Mold", "name_es": "Moho", "price_usd": 2400}
 ]

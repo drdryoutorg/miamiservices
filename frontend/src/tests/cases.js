@@ -53,6 +53,29 @@ function formAndServer(field, value, serverMatch, check) {
   };
 }
 
+// Auto-dispatch cases work in Lee County (no demo technician covers it) and always switch
+// auto-assign off again, so they can't affect any other case.
+async function withAuto(t, fn) {
+  const made = [];
+  try {
+    await t.accepts(t.api.updateDispatchSettings({ on: true, max_open_jobs: 1 }));
+    return await fn(made);
+  } finally {
+    await t.api.updateDispatchSettings({ on: false }).catch(() => {});
+    for (const id of made) await t.api.updateTechnician(id, { available: false }).catch(() => {});
+  }
+}
+async function leeTech(t, made, trades = ["water"]) {
+  const tech = await makeTech(t, trades);
+  await t.accepts(t.api.updateTechnician(tech.id, { areas: ["Lee"] }));
+  made.push(tech.id);
+  return tech;
+}
+const leeJob = (t, service = "water-damage") => phoneJob(t, service, { zip_code: "33901" });
+async function finishJob(t, tech, jobId) {
+  for (const st of ["en_route", "arrived", "done"]) await t.accepts(t.api.setTechJobStatus(tokenOf(tech.link), jobId, st));
+}
+
 export const CASES = [
   // ---------------------------------------------------------------- Phone
   ...[
@@ -782,6 +805,120 @@ export const CASES = [
       const token = tokenOf(tech.link);
       await t.accepts(t.api.setTechJobStatus(token, job.id, "en_route"));
       return t.rejects(t.api.sendTechLocation(token, { lat: 95, lon: -80.2 }), /422|real position|less than or equal/);
+    },
+  },
+
+  // ---------------------------------------------------------------- Auto-dispatch
+  {
+    id: "AD1", section: "Auto-dispatch", name: "New job with auto-assign on (Fort Myers, one free technician in Lee)",
+    expect: "Assigned automatically, marked Auto, logged by Auto-dispatch",
+    run: (t) => withAuto(t, async (made) => {
+      const tech = await leeTech(t, made);
+      const d = await leeJob(t);
+      t.ok(d.status === "assigned" && d.technician?.id === tech.id && d.auto_assigned, `Got ${d.status} / ${d.technician?.name}`);
+      t.ok(d.events.at(-1).actor === "Auto-dispatch", "Not logged as Auto-dispatch");
+      return d.events.at(-1).detail;
+    }),
+  },
+  {
+    id: "AD2", section: "Auto-dispatch", name: "Second job while the only Lee technician is busy",
+    expect: "Waits with the reason; assigned to them as soon as they finish",
+    run: (t) => withAuto(t, async (made) => {
+      const tech = await leeTech(t, made);
+      const first = await leeJob(t);
+      const second = await leeJob(t);
+      t.ok(second.status === "new" && /busy/.test(second.dispatch_note || ""), `Second: ${second.status} / ${second.dispatch_note}`);
+      await finishJob(t, tech, first.id);
+      const after = await t.accepts(t.api.getJob(second.id));
+      t.ok(after.technician?.id === tech.id, "Not assigned after the first job finished");
+      return `Waited ("${second.dispatch_note}"), then assigned`;
+    }),
+  },
+  {
+    id: "AD3", section: "Auto-dispatch", name: "Dispatcher unassigns an auto-assigned job", expect: "Held for manual; auto-assign only returns when released",
+    run: (t) => withAuto(t, async (made) => {
+      await leeTech(t, made);
+      const d = await leeJob(t);
+      const u = await t.accepts(t.api.unassignJob(d.id));
+      t.ok(u.status === "new" && u.auto_hold, "Not held");
+      await t.accepts(t.api.updateDispatchSettings({ on: true }));      // a retry pass: the held job stays put
+      t.ok(!(await t.accepts(t.api.getJob(d.id))).technician, "Auto-dispatch took a held job");
+      const r = await t.accepts(t.api.releaseToAuto(d.id));
+      t.ok(r.status === "assigned" && r.auto_assigned, "Not placed after release");
+      return "Held, then placed when released";
+    }),
+  },
+  {
+    id: "AD4", section: "Auto-dispatch", name: "Technician switches to Off duty on their page", expect: "No auto jobs while off duty; the waiting job arrives when they switch back",
+    run: (t) => withAuto(t, async (made) => {
+      const tech = await leeTech(t, made);
+      await t.accepts(t.api.setTechAvailability(tokenOf(tech.link), false));
+      const d = await leeJob(t);
+      t.ok(d.status === "new" && /off duty/.test(d.dispatch_note || ""), `Got ${d.status} / ${d.dispatch_note}`);
+      await t.accepts(t.api.setTechAvailability(tokenOf(tech.link), true));
+      t.ok((await t.accepts(t.api.getJob(d.id))).technician?.id === tech.id, "Not assigned after switching back");
+      return "Waited while off duty, then assigned";
+    }),
+  },
+  {
+    id: "AD5", section: "Auto-dispatch", name: "Electrical job; the only Lee electrician has no verified license", expect: "Not auto-assigned (the license rule still applies)",
+    run: (t) => withAuto(t, async (made) => {
+      await leeTech(t, made, ["electrical"]);
+      const d = await leeJob(t, "electrical");
+      t.ok(d.status === "new" && /licensed and listed/.test(d.dispatch_note || ""), `Got ${d.status} / ${d.dispatch_note}`);
+      return d.dispatch_note;
+    }),
+  },
+
+  // ---------------------------------------------------------------- Payments
+  {
+    id: "PM1", section: "Payments", name: "Customer tries to pay before the job is done", expect: "Refused: pay once the job is done",
+    run: async (t) => {
+      const job = await phoneJob(t, "water-damage");
+      return t.rejects(t.api.payOrder(tokenOf(job.tracking_url)), /once the job is done/);
+    },
+  },
+  {
+    id: "PM2", section: "Payments", name: "Finished water damage job on the customer's tracking page", expect: "Amount due is the fixed price, $2,500.00",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const tr = await t.accepts(t.api.getTracking(tokenOf(job.tracking_url)));
+      t.ok(tr.payment.amount_cents === 250000 && tr.payment.status === "unpaid", `Payment: ${JSON.stringify(tr.payment)}`);
+      return "$2,500.00 due";
+    },
+  },
+  {
+    id: "PM3", section: "Payments", name: "Dispatcher changes the amount to $1,875.50", expect: "The customer's page shows the new amount; logged on the job",
+    run: async (t) => {
+      const job = await phoneJob(t, "water-damage");
+      const d = await t.accepts(t.api.setJobAmount(job.id, "1875.50"));
+      t.ok(d.payment.amount_cents === 187550 && d.payment.amount_source === "job", `Panel: ${JSON.stringify(d.payment)}`);
+      t.ok(/Amount changed from \$2500.00 to \$1875.50/.test(d.events.at(-1).detail), "Not logged");
+      const tr = await t.accepts(t.api.getTracking(tokenOf(job.tracking_url)));
+      t.ok(tr.payment.amount_cents === 187550, "Tracking page shows the old amount");
+      await t.rejects(t.api.setJobAmount(job.id, "-5"), /422|greater than/);
+      return "Changed and shown to the customer";
+    },
+  },
+  {
+    id: "PM4", section: "Payments", name: "Customer pays (simulated PayPal in the demo)", expect: "Paid; amount locked; the job can't be deleted",
+    only: ["demo"], skipWhy: "Paying needs PayPal keys; the backend tests cover it against a stand-in PayPal",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const token = tokenOf(job.tracking_url);
+      const order = await t.accepts(t.api.payOrder(token));
+      const paid = await t.accepts(t.api.payCapture(token, order.order_id));
+      t.ok(paid.status === "paid", `Status ${paid.status}`);
+      await t.rejects(t.api.payOrder(token), /already been paid/);
+      await t.rejects(t.api.setJobAmount(job.id, "10"), /already paid/);
+      await t.accepts(t.api.setJobStatus(job.id, "cancelled", "test"));
+      return t.rejects(t.api.deleteJob(job.id, t.ownerPassword), /payment records/);
     },
   },
 ];

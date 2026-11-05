@@ -338,6 +338,60 @@ Notes:
 - Phones can delay notifications in battery-saving or Focus modes. For a job that needs a reply, the
   WhatsApp message (and a call) is still the backup.
 
+## Payments (PayPal)
+
+When a job is **Done**, the customer's tracking page shows the amount and PayPal's button (PayPal account,
+or a debit or credit card). The price is the service's fixed price from `backend/app/data/services.json`
+(`price_usd`); a dispatcher can change a job's amount in the job panel until it's paid (logged on the job).
+
+- **Safe by design:** our server creates the PayPal order with the amount from our records (the browser can't
+  change it), then captures it and checks PayPal's answer itself (COMPLETED, the expected amount, USD, our job id)
+  before marking the job paid. The job number is PayPal's invoice number, so PayPal refuses a second payment.
+- **Webhook (recommended):** PayPal also tells us about completed payments and refunds, even if the customer
+  closes the page. Every webhook's signature is checked with PayPal before it counts.
+- **Records:** every attempt is kept in `payments` (order, transaction, payer email, sandbox or live). A job with
+  payment records can't be deleted. Payments are in every backup.
+- **Board:** paid jobs are tagged **Paid**; the job panel shows the transaction, and **Test payment** for sandbox.
+
+**Setup**
+1. `.env`: `PAYPAL_MODE=sandbox`, `PAYPAL_TEST_CLIENT_ID`, `PAYPAL_TEST_SECRET`. Check the keys are sandbox keys:
+   ```bash
+   docker compose exec api python -c "from app import payments; print(payments.mode(), payments.access_token()[:8] + '…')"
+   ```
+   A token means PayPal's sandbox accepted the keys; an error means they're wrong or they're live keys.
+2. Webhook: PayPal Developer dashboard, your app, **Add webhook**: URL `https://<app domain>/api/paypal/webhook`,
+   events `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.PENDING`, `PAYMENT.CAPTURE.REFUNDED`,
+   `PAYMENT.CAPTURE.REVERSED`, `PAYMENT.CAPTURE.DENIED`. Put its **Webhook ID** in `PAYPAL_WEBHOOK_ID`.
+3. Test with a sandbox **personal** account (Developer dashboard, Sandbox accounts), never a real card.
+4. Going live: create a Live app, fill `PAYPAL_LIVE_CLIENT_ID` / `PAYPAL_LIVE_SECRET`, add the webhook to the live
+   app too, set `PAYPAL_MODE=live`, and replace the test prices in `services.json`.
+
+## Auto-dispatch (with manual override)
+
+Switch it on with **Auto-assign** on the Jobs page. Every new job, from the website or by phone, is then
+assigned straight away to the best technician:
+
+1. **Who can get it:** active technicians who pass the Florida license rule and list the job's trade (no
+   "assign anyway" cases), **cover the job's county** (set on each technician: "Counties they cover") and are
+   **available** (their own switch on their jobs page, or the checkbox on their profile).
+2. **Busy limit:** by default only technicians with **no open job** (an emergency shouldn't wait behind another
+   job). The board's menu allows up to 2 or 3 open jobs each.
+3. **Which one:** fewest open jobs first, then whoever has waited longest since their last assignment.
+
+If nobody fits, the job stays in **Needs a technician** with the reason in the Technician column (for example
+"Every Plumbing technician in Broward is busy right now"). It is retried automatically when a technician finishes
+a job, comes back on duty, has a license verified or company coverage added, their counties or trades change,
+or the settings change. Jobs outside our counties are always left for a person.
+
+**Manual override:** assigning, reassigning or unassigning by hand puts that job **on hold** (tagged
+**Manual**): auto-dispatch never touches it again until someone presses **Let auto-assign pick** in the job
+panel. Auto-assigned jobs are tagged **Auto**, and the job's activity shows "Auto-dispatch" with the reason.
+Turning the switch on or off, and changing the limit, is recorded in the audit trail.
+
+Automatic assignment sends the same notifications as a manual one (phone notification to the technician, and
+the WhatsApp messages automatically once Twilio is on). In manual WhatsApp mode, someone still taps the
+WhatsApp buttons for auto-assigned jobs.
+
 ## Live location (GPS)
 
 While a job is **On the way**, the technician's jobs page shares their phone's position (about every

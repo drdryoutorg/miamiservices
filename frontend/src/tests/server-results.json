@@ -1,10 +1,10 @@
 {
- "ran_at": "2026-10-30T21:48:06.672Z",
- "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification. No Google keys: arrival times came from the distance estimate.",
+ "ran_at": "2026-11-05T03:16:30.336Z",
+ "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification. No Google or PayPal keys: arrival times came from the distance estimate, and paying itself is covered by the backend tests against a stand-in PayPal.",
  "summary": {
-  "pass": 114,
+  "pass": 122,
   "fail": 0,
-  "skip": 0
+  "skip": 1
  },
  "results": [
   {
@@ -350,12 +350,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC1953745 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC3062555 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC9649206"
+   "got": "Saved as EC8118168"
   },
   {
    "id": "LC7",
@@ -370,12 +370,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC3970416 expired on 2026-10-27."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC9511107 expired on 2026-11-01."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC6968299 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC5770948 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -520,7 +520,7 @@
   {
    "id": "HY3",
    "status": "pass",
-   "got": "Refused: CFC5249739 is already on file for Shama Construction. Add the technician to it instead."
+   "got": "Refused: CFC9062903 is already on file for Shama Construction. Add the technician to it instead."
   },
   {
    "id": "HY4",
@@ -535,7 +535,7 @@
   {
    "id": "HY6",
    "status": "pass",
-   "got": "Saved CACA80715"
+   "got": "Saved CACA76556"
   },
   {
    "id": "MO1",
@@ -545,12 +545,12 @@
   {
    "id": "MO2",
    "status": "pass",
-   "got": "Saved MRSR4070 and assigned"
+   "got": "Saved MRSR1619 and assigned"
   },
   {
    "id": "MO3",
    "status": "pass",
-   "got": "Saved as MRSR5037"
+   "got": "Saved as MRSR5371"
   },
   {
    "id": "MO4",
@@ -576,11 +576,56 @@
    "id": "GP4",
    "status": "pass",
    "got": "Refused: lat: Input should be less than or equal to 90"
+  },
+  {
+   "id": "AD1",
+   "status": "pass",
+   "got": "Auto-assigned to Tech AD1-1: free now, covers Lee. Water mitigation technician."
+  },
+  {
+   "id": "AD2",
+   "status": "pass",
+   "got": "Waited (\"Every Water mitigation technician in Lee is busy right now.\"), then assigned"
+  },
+  {
+   "id": "AD3",
+   "status": "pass",
+   "got": "Held, then placed when released"
+  },
+  {
+   "id": "AD4",
+   "status": "pass",
+   "got": "Waited while off duty, then assigned"
+  },
+  {
+   "id": "AD5",
+   "status": "pass",
+   "got": "No available technician in Lee is licensed and listed for Electrical."
+  },
+  {
+   "id": "PM1",
+   "status": "pass",
+   "got": "Refused: You can pay once the job is done."
+  },
+  {
+   "id": "PM2",
+   "status": "pass",
+   "got": "$2,500.00 due"
+  },
+  {
+   "id": "PM3",
+   "status": "pass",
+   "got": "Changed and shown to the customer"
+  },
+  {
+   "id": "PM4",
+   "status": "skip",
+   "got": "Paying needs PayPal keys; the backend tests cover it against a stand-in PayPal"
   }
  ],
  "pytest": {
-  "total": 154,
-  "passed": 154,
+  "total": 183,
+  "passed": 183,
   "tests": [
    {
     "file": "test_areas",
@@ -788,6 +833,91 @@
     "status": "pass"
    },
    {
+    "file": "test_dispatch",
+    "name": "test_off_by_default",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_new_request_is_assigned_automatically",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_phone_jobs_too",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_only_free_technicians_by_default_and_retry_when_one_finishes",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_open_job_limit_can_be_raised",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_license_rule_applies",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_trade_must_be_listed_no_assign_anyway",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_county_must_match",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_technician_without_areas_is_never_auto_assigned",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_off_duty_switch_on_the_technicians_page",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_manual_override_sticks",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_manual_assignment_is_not_marked_auto",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_turning_it_on_places_waiting_jobs",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_spreads_work_fairly",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_outside_our_counties_needs_a_person",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_settings_validation_and_record",
+    "status": "pass"
+   },
+   {
+    "file": "test_dispatch",
+    "name": "test_unknown_county_refused",
+    "status": "pass"
+   },
+   {
     "file": "test_hybrid",
     "name": "test_company_license_covers_a_technician_once_verified",
     "status": "pass"
@@ -985,6 +1115,66 @@
    {
     "file": "test_mold",
     "name": "test_sync_downloads_the_mold_file",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_full_payment",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_prices_come_from_the_five_services",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_cannot_pay_before_done_or_twice",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_capturing_twice_is_harmless",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_wrong_amount_from_paypal_is_not_counted",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_someone_elses_order_cannot_be_used",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_dispatcher_changes_the_amount",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_webhook_completes_a_payment_the_customer_abandoned",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_forged_webhooks_are_refused",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_secret_never_reaches_the_browser",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_without_keys_no_pay_button",
+    "status": "pass"
+   },
+   {
+    "file": "test_payments",
+    "name": "test_paid_jobs_are_kept_for_the_books",
     "status": "pass"
    },
    {

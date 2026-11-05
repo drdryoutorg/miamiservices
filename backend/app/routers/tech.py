@@ -3,7 +3,7 @@
 from datetime import timedelta
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -15,7 +15,9 @@ from ..models import ACTIVE_ASSIGNED, Job, Technician, utcnow
 from .. import push
 from .. import location
 from ..ratelimit import limit
-from ..schemas import LocationIn, PushEndpointIn, PushSubIn, TechStatusIn
+from .. import dispatch
+from ..models import AuditLog
+from ..schemas import AvailabilityIn, LocationIn, PushEndpointIn, PushSubIn, TechStatusIn
 from ..serializers import iso, photo_url, service_out
 
 router = APIRouter(prefix="/api/tech", tags=["technician"])
@@ -60,14 +62,15 @@ def my_jobs(token: str, db: Session = Depends(get_db)):
         ).order_by(Job.assigned_at)
     ).all()
     return {
-        "technician": {"name": tech.name, "photo_url": photo_url(tech), "trades": tech.trades or []},
+        "technician": {"name": tech.name, "photo_url": photo_url(tech), "trades": tech.trades or [],
+                       "available": tech.available, "areas": tech.areas or []},
         "company_phone": settings.company_phone,
         "jobs": [tech_job(j) for j in jobs],
     }
 
 
 @router.post("/{token}/jobs/{job_id}/status")
-def update_status(token: str, job_id: int, data: TechStatusIn, db: Session = Depends(get_db)):
+def update_status(token: str, job_id: int, data: TechStatusIn, bg: BackgroundTasks, db: Session = Depends(get_db)):
     tech = tech_from_token(token, db)
     job = db.get(Job, job_id)
     if not job or job.technician_id != tech.id:
@@ -82,6 +85,10 @@ def update_status(token: str, job_id: int, data: TechStatusIn, db: Session = Dep
     apply_status(job, data.status)
     log(job, tech.name, "status", f"Technician: {STATUS_LABELS[data.status]}.")
     db.commit()
+    if data.status == "done":  # they're free: a waiting job may be theirs now
+        assigned = dispatch.run_waiting(db)
+        db.commit()
+        dispatch.announce(bg, assigned)
     return tech_job(job)
 
 
@@ -150,3 +157,20 @@ def tech_location(token: str, data: LocationIn, request: Request, db: Session = 
     location.save(db, tech.id, data.lat, data.lon, data.accuracy, data.heading)
     db.commit()
     return {"ok": True}
+
+
+
+@router.post("/{token}/availability")
+def set_availability(token: str, data: AvailabilityIn, bg: BackgroundTasks, db: Session = Depends(get_db)):
+    """The technician's own switch: available for new jobs, or off duty (no auto-assigned jobs)."""
+    tech = tech_from_token(token, db)
+    if tech.available != data.available:
+        tech.available = data.available
+        db.add(AuditLog(actor=tech.name, action="tech_changed", technician_id=tech.id,
+                        detail="Set themselves " + ("available for jobs." if data.available else "off duty.")))
+        db.commit()
+        if data.available:
+            assigned = dispatch.run_waiting(db)
+            db.commit()
+            dispatch.announce(bg, assigned)
+    return {"available": tech.available}

@@ -246,6 +246,26 @@ export default function TechPage({ token }) {
         {pushMsg && <p className="text-center text-sm font-semibold text-muted" role="status">{pushMsg}</p>}
         <ErrorNote>{actionError}</ErrorNote>
 
+        {data && (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold">{t("avail_label")}</p>
+              <p className="text-sm text-muted">{t(data.technician.available ? "avail_on" : "avail_off")}</p>
+            </div>
+            <button type="button" role="switch" aria-checked={!!data.technician.available} aria-label={t("avail_label")}
+              disabled={busy === "avail"}
+              onClick={async () => {
+                setBusy("avail");
+                try {
+                  const r = await api.setTechAvailability(token, !data.technician.available);
+                  setData((d) => ({ ...d, technician: { ...d.technician, available: r.available } }));
+                } catch (e) { setActionError(e.message); } finally { setBusy(null); }
+              }}
+              className={`relative inline-flex h-8 w-14 shrink-0 rounded-full transition-colors duration-200 ${data.technician.available ? "bg-tide" : "bg-ink/20"}`}>
+              <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-transform duration-200 ${data.technician.available ? "translate-x-7" : "translate-x-1"}`} />
+            </button>
+          </div>
+        )}
         {onTheWay && sharing && (
           <p role="status" className={`rounded-xl px-4 py-3 text-[15px] ${sharing === "on" ? "bg-tide/10 text-ink" : "bg-st-arrived/10 font-medium text-ink"}`}>
             {t(sharing === "on" ? "share_on" : sharing === "denied" ? "share_denied" : "share_off")}

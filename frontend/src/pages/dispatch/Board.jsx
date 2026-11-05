@@ -58,7 +58,12 @@ function RowEnd({ job, now, onAssign, onDelete, canDelete }) {
       </div>
     );
   }
-  return <StatusPill status={job.status} />;
+  return (
+    <div className="flex items-center gap-2">
+      {job.paid && <span className="rounded-md bg-st-done/10 px-1.5 py-0.5 text-xs font-semibold text-st-done">Paid</span>}
+      <StatusPill status={job.status} />
+    </div>
+  );
 }
 
 function Waiting({ job, now }) {
@@ -77,12 +82,20 @@ function AreaTag({ area }) {
   return <span className="shrink-0 rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-xs font-semibold text-muted">{area}</span>;
 }
 
-function TechCell({ tech }) {
-  if (!tech) return <span className="text-sm text-muted">Not assigned</span>;
+const SmallTag = ({ children, tone = "muted" }) => (
+  <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-xs font-semibold ${tone === "tide" ? "bg-tide/10 text-tide" : "bg-ink/[0.06] text-muted"}`}>{children}</span>
+);
+
+function TechCell({ tech, job }) {
+  if (!tech) {
+    if (job?.dispatch_note) return <span className="line-clamp-2 text-sm text-st-arrived" title={job.dispatch_note}>{job.dispatch_note}</span>;
+    return <span className="flex items-center gap-2 text-sm text-muted">Not assigned{job?.auto_hold && <SmallTag>Manual</SmallTag>}</span>;
+  }
   return (
     <span className="flex min-w-0 items-center gap-2">
       <Avatar src={tech.photo_url} name={tech.name} size={26} />
       <span className="truncate text-[15px]">{tech.name}</span>
+      {job?.auto_assigned && <SmallTag tone="tide">Auto</SmallTag>}
     </span>
   );
 }
@@ -108,7 +121,7 @@ function JobTable({ jobs, now, onOpen, onAssign, onDelete, canDelete }) {
             <TradeIcon trade={j.trade} size={18} className="shrink-0 text-muted" />
             <span className="truncate">{tradeLabel(j.trade)}</span>
           </p>
-          <TechCell tech={j.technician} />
+          <TechCell tech={j.technician} job={j} />
           <div className="flex justify-end"><RowEnd job={j} now={now} onAssign={onAssign} onDelete={onDelete} canDelete={canDelete} /></div>
         </div>
       ))}
@@ -139,7 +152,7 @@ function JobCards({ jobs, now, onOpen, onAssign, onDelete, canDelete }) {
               {j.status === "new" ? null : j.status === "cancelled" && canDelete ? (
                 <button onClick={(e) => { e.stopPropagation(); onDelete(j); }} aria-label={`Delete ${j.code}`}
                   className="rounded-lg p-2 text-muted hover:text-danger"><Trash size={18} /></button>
-              ) : <TechCell tech={j.technician} />}
+              ) : <TechCell tech={j.technician} job={j} />}
             </div>
             {j.status === "new" && (
               <Button className="mt-4 w-full" onClick={(e) => { e.stopPropagation(); onAssign(j); }}>Assign technician</Button>
@@ -161,6 +174,8 @@ export default function Board({ onAuthError, user }) {
   const [assigning, setAssigning] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [autoCfg, setAutoCfg] = useState(null);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [sound, setSound] = useState(store.get("mr-sound") !== "off");
   const [unseen, setUnseen] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -175,6 +190,7 @@ export default function Board({ onAuthError, user }) {
   const load = useCallback(async () => {
     try {
       const rows = await api.listJobs(query.trim() ? { q: query.trim() } : { days: 2 });
+      api.getDispatchSettings().then(setAutoCfg).catch(() => {});
       if (!query.trim()) {
         if (known.current) {
           const arrivals = rows.filter((j) => j.status === "new" && !known.current.has(j.id));
@@ -299,6 +315,39 @@ export default function Board({ onAuthError, user }) {
         </p>
       )}
 
+      {autoCfg && (
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-4 py-3">
+          <button type="button" role="switch" aria-checked={autoCfg.on} disabled={autoBusy}
+            onClick={async () => { setAutoBusy(true); try { setAutoCfg(await api.updateDispatchSettings({ on: !autoCfg.on })); load(); } finally { setAutoBusy(false); } }}
+            className="flex items-center gap-3 text-[15px] font-semibold">
+            <span className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors duration-200 ${autoCfg.on ? "bg-tide" : "bg-ink/20"}`}>
+              <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${autoCfg.on ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+            </span>
+            Auto-assign {autoCfg.on ? "on" : "off"}
+          </button>
+          {autoCfg.on && (
+            <label className="flex items-center gap-2 text-sm text-muted">
+              <span className="sr-only">Who can get a job</span>
+              <select value={autoCfg.max_open_jobs} disabled={autoBusy}
+                onChange={async (e) => { setAutoBusy(true); try { setAutoCfg(await api.updateDispatchSettings({ max_open_jobs: Number(e.target.value) })); load(); } finally { setAutoBusy(false); } }}
+                className="h-9 rounded-lg border border-line bg-surface px-2 text-sm text-ink">
+                <option value={1}>Only free technicians</option>
+                <option value={2}>Up to 2 open jobs each</option>
+                <option value={3}>Up to 3 open jobs each</option>
+              </select>
+            </label>
+          )}
+          <p className="text-sm text-muted">
+            {autoCfg.on ? "New jobs go to a licensed, available technician in that county. Assigning by hand always wins." : "You assign every job yourself."}
+          </p>
+          {autoCfg.on && !!autoCfg.technicians_without_area?.length && (
+            <p className="w-full text-sm font-medium text-st-arrived">
+              Skipped until their counties are set (Technicians page): {autoCfg.technicians_without_area.join(", ")}.
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="mt-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         {searching ? (
           <p className="h-11 border-b border-line text-[15px] font-semibold leading-[2.75rem]">
@@ -326,7 +375,7 @@ export default function Board({ onAuthError, user }) {
       </div>
 
       <JobPanel jobId={openId} onClose={() => setOpenId(null)} onChanged={load} onAuthError={onAuthError}
-        onAssign={(job) => setAssigning(job)} onDelete={(job) => setDeleting(job)} user={user} />
+        onAssign={(job) => setAssigning(job)} onDelete={(job) => setDeleting(job)} user={user} autoOn={!!autoCfg?.on} />
       <AssignDialog job={assigning} onClose={() => setAssigning(null)} onAssigned={load} />
       <NewJobModal open={creating} onClose={() => setCreating(false)} onCreated={(job) => { setCreating(false); load(); setOpenId(job.id); }} />
       <ConfirmWithPassword open={!!deleting} title={deleting ? `Delete ${deleting.code}?` : ""}

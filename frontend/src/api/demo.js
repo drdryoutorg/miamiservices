@@ -8,11 +8,11 @@ import { ApiError } from "./error";
 import { store } from "../lib/storage";
 import { LICENSED_TRADES, TRADES, cleanLicenseNumber, licenseExample, licenseNumberOk, todayMiami, tradeLabel } from "../lib/format";
 
-const KEY = "mr-demo-v8";
+const KEY = "mr-demo-v10";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
-  address_strict: true, international_phones: false, push_key: null, maps_key: null }; // no notifications or Google map in the demo
+  address_strict: true, international_phones: false, push_key: null, maps_key: null, paypal_client_id: null, paypal_mode: "sandbox", areas: ["Miami-Dade", "Broward", "Lee", "Hillsborough"] }; // no notifications or Google map in the demo
 
 const SERVICES = [
   { code: "ac-repair", trade: "hvac", name_en: "AC not working / heating", name_es: "Aire acondicionado no funciona / calefacción" },
@@ -139,7 +139,9 @@ function seed() {
   const audit = [{ at: isoAgo(60 * 24 * 3), actor: "Coordinator", action: "license_added", technician_id: 6, detail: "Added Plumbing CFC CFC1431122. Not verified yet." }];
   const companies = [{ id: 1, company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number: "CFC1437781",
     expires_on: addDays(today, 420), ...ok }];
-  return { seq: { job: 5, tech: 7, lic: 6, event: 100, company: 1, card: 1 }, technicians: techs, jobs, audit, companies, session: null };
+  techs.forEach((t) => { t.areas = ["Miami-Dade"]; t.available = true; });
+  return { seq: { job: 5, tech: 7, lic: 6, event: 100, company: 1, card: 1 }, technicians: techs, jobs, audit, companies,
+    dispatch: { on: false, max_open_jobs: 1 }, session: null };
 }
 
 let db = load();
@@ -288,6 +290,50 @@ function applyStatus(job, status, reason) {
   }
 }
 
+// ---------- Auto-dispatch (same rules as backend/app/dispatch.py) ----------
+const dispatchCfg = () => db.dispatch || (db.dispatch = { on: false, max_open_jobs: 1 });
+function pickTech(j) {
+  const area = areaOf(j.zip_code);
+  if (!area) return [null, "The address isn't in a county we serve, so it needs a manual decision."];
+  const label = tradeLabel(j.trade);
+  const covering = db.technicians.filter((t) => t.active && (t.areas || []).includes(area));
+  if (!covering.length) return [null, `No technician is set to cover ${area}.`];
+  const onDuty = covering.filter((t) => t.available !== false);
+  if (!onDuty.length) return [null, `Every technician who covers ${area} is off duty.`];
+  const qualified = onDuty.filter((t) => check(t, j.trade).ok);
+  if (!qualified.length) return [null, `No available technician in ${area} is licensed and listed for ${label}.`];
+  const limit = Math.max(1, dispatchCfg().max_open_jobs || 1);
+  const room = qualified.filter((t) => activeCount(t.id) < limit);
+  if (!room.length) return [null, `Every ${label} technician in ${area} is busy right now.`];
+  const lastAt = (t) => db.jobs.filter((x) => x.technician_id === t.id && x.assigned_at).map((x) => x.assigned_at).sort().pop() || "";
+  room.sort((a, b) => (activeCount(a.id) - activeCount(b.id)) || (lastAt(a) < lastAt(b) ? -1 : lastAt(a) > lastAt(b) ? 1 : 0) || a.name.localeCompare(b.name));
+  return [room[0], ""];
+}
+function tryAutoAssign(j) {
+  if (!dispatchCfg().on || j.status !== "new" || j.technician_id || j.auto_hold) return false;
+  const [tech, reason] = pickTech(j);
+  if (!tech) { j.dispatch_note = reason; return false; }
+  const open = activeCount(tech.id);
+  j.technician_id = tech.id;
+  j.technician_name = tech.name;
+  j.auto_assigned = true;
+  j.dispatch_note = null;
+  applyStatus(j, "assigned");
+  log(j, "Auto-dispatch", "assigned", `Auto-assigned to ${tech.name}: ${open ? `${open} other open job${open > 1 ? "s" : ""}` : "free now"}, covers ${areaOf(j.zip_code)}. ${check(tech, j.trade).reason}`);
+  return true;
+}
+function runWaiting() {
+  if (!dispatchCfg().on) return;
+  db.jobs.filter((j) => j.status === "new" && !j.technician_id && !j.auto_hold)
+    .sort((a, b) => (a.created_at > b.created_at ? 1 : -1)).forEach(tryAutoAssign);
+}
+function holdJob(j) { j.auto_hold = true; j.auto_assigned = false; j.dispatch_note = null; }
+function dispatchView() {
+  const active = db.technicians.filter((t) => t.active);
+  return { ...dispatchCfg(), technicians_without_area: active.filter((t) => !(t.areas || []).length).map((t) => t.name).sort(),
+    technicians_off_duty: active.filter((t) => t.available === false).map((t) => t.name).sort() };
+}
+
 // ---------- Live location (same rules as backend/app/location.py) ----------
 const FRESH_S = 300;
 const SHOW_S = 3600;
@@ -327,6 +373,25 @@ function log(job, actor, kind, detail) {
 
 const techById = (id) => db.technicians.find((t) => t.id === id);
 const serviceOf = (code) => SERVICES.find((s) => s.code === code);
+
+// ---------- Payments (same rules as backend/app/billing.py; PayPal itself is simulated in the demo) ----------
+const PRICES = { "ac-repair": 30000, electrical: 20000, plumbing: 35000, "water-damage": 250000, mold: 240000 };
+const amountDue = (j) => j.amount_cents ?? PRICES[j.service_code] ?? null;
+const money = (c) => (c / 100).toFixed(2);
+function payStatus(j) {
+  const ps = j.payments || [];
+  if (ps.some((p) => p.status === "completed")) return "paid";
+  if (ps.some((p) => p.status === "refunded")) return "refunded";
+  return amountDue(j) ? "unpaid" : "no_price";
+}
+function payView(j) {
+  const paid = (j.payments || []).find((p) => p.status === "completed");
+  const st = payStatus(j);
+  return { amount_cents: paid ? paid.amount_cents : amountDue(j), currency: "USD", status: st, paid_at: paid?.completed_at ?? null,
+    can_pay: j.status === "done" && (st === "unpaid" || st === "refunded") && !!amountDue(j) };
+}
+const payStaff = (j) => ({ ...payView(j), amount_source: j.amount_cents != null ? "job" : "service",
+  service_price_cents: PRICES[j.service_code] ?? null, attempts: clone(j.payments || []) });
 const activeCount = (techId) => db.jobs.filter((j) => j.technician_id === techId && ACTIVE.includes(j.status)).length;
 const trackingUrl = (j) => `${PUBLIC_BASE}/track/${j.tracking_token}`;
 const techUrl = (token) => `${STAFF_BASE}/t/${token}`;
@@ -360,7 +425,8 @@ const techOut = (t) => ({
 
 function jobOut(j) {
   const { events, tracking_token, service_code, technician_id, ...rest } = j;
-  return { ...clone(rest), service: serviceOf(service_code), technician: jobTech(j), area: areaOf(j.zip_code), tracking_url: trackingUrl(j) };
+  return { ...clone(rest), paid: payStatus(j) === "paid", auto_assigned: !!j.auto_assigned, auto_hold: !!j.auto_hold, dispatch_note: j.dispatch_note ?? null,
+    service: serviceOf(service_code), technician: jobTech(j), area: areaOf(j.zip_code), tracking_url: trackingUrl(j) };
 }
 
 function manualLinks(j) {
@@ -384,7 +450,7 @@ function detail(j) {
   candidates.sort((a, b) => (a.hard_block - b.hard_block) || (a.needs_confirm - b.needs_confirm) || (a.active_jobs - b.active_jobs) || a.name.localeCompare(b.name));
   const live = liveFor(j);
   return { ...jobOut(j), events: clone(j.events), candidates, whatsapp: manualLinks(j), whatsapp_mode: "manual",
-    live: live ? { ...live.location, destination: live.destination, eta: live.eta } : null };
+    live: live ? { ...live.location, destination: live.destination, eta: live.eta } : null, payment: payStaff(j) };
 }
 
 function ownerWithPassword(password) {
@@ -491,6 +557,7 @@ export const demoApi = {
     if (data.website) return { code: "MR-0000", tracking_token: "x" };
     validate((data.description || "").trim().length >= 3, "Describe the problem.");
     const j = createJob(data, "web", "Customer");
+    tryAutoAssign(j);
     return { code: j.code, tracking_token: j.tracking_token };
   }),
   getTracking: (token) => run(() => {
@@ -504,7 +571,44 @@ export const demoApi = {
       created_at: j.created_at, assigned_at: j.assigned_at, en_route_at: j.en_route_at, arrived_at: j.arrived_at, done_at: j.done_at, cancelled_at: j.cancelled_at,
       company_phone: CONFIG.company_phone, company_name: CONFIG.company_name,
       location: liveFor(j)?.location ?? null, destination: liveFor(j)?.destination ?? null, eta: liveFor(j)?.eta ?? null,
+      payment: payView(j),
     };
+  }),
+  payOrder: (token) => run(() => {
+    const j = db.jobs.find((x) => x.tracking_token === token);
+    if (!j) fail(404, "We couldn't find this request.");
+    if (j.status !== "done") fail(409, "You can pay once the job is done.");
+    if (payStatus(j) === "paid") fail(409, "This job has already been paid.");
+    if (!amountDue(j)) fail(409, "There's no price for this job yet. Please call us.");
+    const order = { order_id: `DEMO-${newToken().slice(0, 10).toUpperCase()}`, capture_id: null, status: "created", mode: "sandbox",
+      amount_cents: amountDue(j), payer_email: null, created_at: now(), completed_at: null };
+    (j.payments = j.payments || []).push(order);
+    return { order_id: order.order_id };
+  }),
+  payCapture: (token, orderId) => run(() => {
+    const j = db.jobs.find((x) => x.tracking_token === token);
+    const p = j && (j.payments || []).find((x) => x.order_id === orderId);
+    if (!p) fail(404, "We couldn't find this payment.");
+    if (p.status !== "completed") {
+      Object.assign(p, { status: "completed", capture_id: `DEMO-CAP-${p.order_id.slice(5)}`, payer_email: "demo-buyer@example.com", completed_at: now() });
+      log(j, "Customer (PayPal)", "payment", `Paid $${money(p.amount_cents)} by PayPal (transaction ${p.capture_id}).`);
+    }
+    return payView(j);
+  }),
+  setJobAmount: (id, amountUsd) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    if (payStatus(j) === "paid") fail(409, "This job is already paid. Refund it in PayPal to change the amount.");
+    let cents = null;
+    if (amountUsd != null && amountUsd !== "") {
+      cents = Math.round(parseFloat(amountUsd) * 100);
+      if (!(cents > 0 && cents <= 10000000)) fail(422, "Enter an amount greater than $0.");
+    }
+    const before = amountDue(j);
+    j.amount_cents = cents;
+    const after = amountDue(j);
+    if (before !== after) log(j, u.name, "note", `Amount changed from $${money(before)} to $${money(after)}${cents == null ? " (back to the service price)" : ""}.`);
+    return detail(j);
   }),
   sendTechLocation: (token, pos) => run(() => {
     const t = db.technicians.find((x) => x.access_token === token && x.active);
@@ -546,7 +650,7 @@ export const demoApi = {
     return rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map(jobOut);
   }),
   getJob: (id) => run(() => { requireSession(); return detail(getJob(id)); }),
-  createJob: (data) => run(() => { const u = requireSession(); return detail(createJob(data, "phone", u.name)); }),
+  createJob: (data) => run(() => { const u = requireSession(); const j = createJob(data, "phone", u.name); tryAutoAssign(j); return detail(j); }),
   updateJob: (id, data) => run(() => {
     const u = requireSession();
     const j = getJob(id);
@@ -592,6 +696,7 @@ export const demoApi = {
     const prev = techById(j.technician_id);
     j.technician_id = tech.id;
     j.technician_name = tech.name;
+    holdJob(j);
     applyStatus(j, "assigned");
     let text = `Assigned to ${tech.name}`;
     if (prev && prev.id !== tech.id) text += ` (reassigned from ${prev.name})`;
@@ -606,8 +711,9 @@ export const demoApi = {
     const name = techById(j.technician_id)?.name ?? "technician";
     j.technician_id = null;
     j.technician_name = null;
+    holdJob(j);
     applyStatus(j, "new");
-    log(j, u.name, "unassigned", `Removed ${name}. Job is back to New.`);
+    log(j, u.name, "unassigned", `Removed ${name}. Job is back to New, held for manual assignment.`);
     return detail(j);
   }),
   setJobStatus: (id, status, reason) => run(() => {
@@ -624,6 +730,7 @@ export const demoApi = {
     let text = `Status ${STATUS_LABELS[old]} → ${STATUS_LABELS[status]}`;
     if (status === "cancelled" && reason) text += `. Reason: ${reason.trim()}`;
     log(j, u.name, "status", `${text}.`);
+    if (["done", "cancelled", "new"].includes(status)) runWaiting();
     return detail(j);
   }),
   notifyHandled: (id) => run(() => {
@@ -668,7 +775,8 @@ export const demoApi = {
     validate((data.name || "").trim(), "Enter the technician's name.");
     validate(data.trades?.length, "Pick at least one trade.");
     db.seq.tech += 1;
-    const t = { id: db.seq.tech, name: data.name.trim(), phone: normalizePhone(data.phone), trades: [...new Set(data.trades)].sort(), photo_url: null, active: true, access_token: newToken(), licenses: [] };
+    const t = { id: db.seq.tech, name: data.name.trim(), phone: normalizePhone(data.phone), trades: [...new Set(data.trades)].sort(), photo_url: null, active: true, access_token: newToken(), licenses: [],
+      areas: [...new Set(data.areas || [])].sort(), available: true };
     audit(db.session, "tech_added", t, `Added ${t.name} (${t.phone}), trades: ${t.trades.join(", ")}.`);
     db.technicians.push(t);
     return techOut(t);
@@ -681,6 +789,13 @@ export const demoApi = {
     if (data.trades != null) { validate(data.trades.length, "Pick at least one trade."); t.trades = [...new Set(data.trades)].sort(); }
     if (data.active === false && t.active && activeCount(t.id)) fail(409, `${t.name} still has open jobs. Reassign or close them first.`);
     if (data.active != null) t.active = data.active;
+    if (data.areas != null) {
+      const bad = data.areas.filter((a) => !CONFIG.areas.includes(a));
+      if (bad.length) fail(422, `Unknown county: ${bad.join(", ")}.`);
+      t.areas = [...new Set(data.areas)].sort();
+    }
+    if (data.available != null) t.available = data.available;
+    runWaiting();
     return techOut(t);
   }),
   uploadTechPhoto: async (id, file) => {
@@ -721,6 +836,7 @@ export const demoApi = {
     const u = ownerWithPassword(password);
     const j = getJob(id);
     if (j.status !== "cancelled") fail(409, "Only cancelled jobs can be deleted.");
+    if ((j.payments || []).length) fail(409, "This job has payment records, so it's kept for the books. It stays in Closed.");
     db.audit = db.audit || [];
     db.audit.push({ at: now(), actor: u.name, action: "job_deleted", technician_id: null, detail: `Deleted cancelled job ${j.code} (${j.customer_name}, ${j.address}).` });
     db.jobs = db.jobs.filter((x) => x.id !== j.id);
@@ -767,6 +883,7 @@ export const demoApi = {
     if (c.expires_on < todayMiami()) fail(409, "This license has expired. Update it with the renewed license from DBPR.");
     c.verified_at = now(); c.verified_by = u.name;
     db.audit.push({ at: now(), actor: u.name, action: "company_license_verified", technician_id: null, detail: `Verified ${c.company_name}'s ${describeLicense(c)} on DBPR.` });
+    runWaiting();
     return companyOut(c, true);
   }),
   deleteCompanyLicense: (id) => run(() => {
@@ -791,6 +908,7 @@ export const demoApi = {
       if (!t.trades.includes(c.trade)) t.trades = [...t.trades, c.trade].sort();
       audit(u, "coverage_added", t, `Covered by ${c.company_name}'s ${describeLicense(c)}.`);
     }
+    runWaiting();
     return techOut(t);
   }),
   removeCoverage: (techId, companyLicenseId) => run(() => {
@@ -845,6 +963,7 @@ export const demoApi = {
     if (l.expires_on < todayMiami()) fail(409, "This license has expired. Update it with the renewed license from DBPR.");
     l.verified_at = now(); l.verified_by = u.name;
     audit(u, "license_verified", t, `Verified ${describeLicense(l)} on DBPR.`);
+    runWaiting();
     return techOut(t);
   }),
   techHistory: (techId) => run(() => {
@@ -876,7 +995,8 @@ export const demoApi = {
       .filter((j) => j.technician_id === t.id && (ACTIVE.includes(j.status) || (j.status === "done" && new Date(j.done_at).getTime() >= since)))
       .sort((a, b) => (a.assigned_at > b.assigned_at ? 1 : -1))
       .map(techJob);
-    return { technician: { name: t.name, photo_url: t.photo_url, trades: t.trades }, company_phone: CONFIG.company_phone, jobs };
+    return { technician: { name: t.name, photo_url: t.photo_url, trades: t.trades, available: t.available !== false, areas: t.areas || [] },
+      company_phone: CONFIG.company_phone, jobs };
   }),
   setTechJobStatus: (token, jobId, status) => run(() => {
     const t = db.technicians.find((x) => x.access_token === token);
@@ -887,7 +1007,33 @@ export const demoApi = {
     if (TECH_NEXT[j.status] !== status) fail(409, `This job is ${STATUS_LABELS[j.status]}. Refresh to see the latest.`);
     applyStatus(j, status);
     log(j, t.name, "status", `Technician: ${STATUS_LABELS[status]}.`);
+    if (status === "done") runWaiting();
     return techJob(j);
+  }),
+  setTechAvailability: (token, available) => run(() => {
+    const t = db.technicians.find((x) => x.access_token === token);
+    if (!t || !t.active) fail(404, "This link is no longer active. Ask dispatch for a new one.");
+    t.available = !!available;
+    if (t.available) runWaiting();
+    return { available: t.available };
+  }),
+  getDispatchSettings: () => run(() => { requireSession(); return dispatchView(); }),
+  updateDispatchSettings: (data) => run(() => {
+    requireSession();
+    if (data.max_open_jobs != null && !(data.max_open_jobs >= 1 && data.max_open_jobs <= 5)) fail(422, "Choose 1 to 5 open jobs.");
+    Object.assign(dispatchCfg(), Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
+    runWaiting();
+    return dispatchView();
+  }),
+  releaseToAuto: (id) => run(() => {
+    const u = requireSession();
+    const j = getJob(id);
+    if (j.status !== "new") fail(409, "Only jobs waiting for a technician can go back to auto-assign.");
+    if (!dispatchCfg().on) fail(409, "Auto-dispatch is off. Turn it on first.");
+    j.auto_hold = false;
+    log(j, u.name, "note", "Released to auto-dispatch.");
+    tryAutoAssign(j);
+    return detail(j);
   }),
 };
 

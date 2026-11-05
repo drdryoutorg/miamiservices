@@ -6,13 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import address as addr
-from .. import location, push
+from .. import billing, location, payments, push
 from ..config import settings
 from ..db import get_db
 from ..jobs import log
 from ..models import Job, Service
 from ..ratelimit import limit
-from ..schemas import AddressCheckIn, RequestIn
+from ..schemas import CaptureIn, AddressCheckIn, RequestIn
 from ..serializers import iso, photo_url, service_out
 from ..trades import TRADES
 from ..utils import check_street, normalize_phone
@@ -29,6 +29,9 @@ def config():
         "address_strict": settings.address_strict,
         "push_key": settings.vapid_public_key if push.enabled() else None,
         "maps_key": settings.google_maps_browser_key or None,
+        "paypal_client_id": payments.client_id() if payments.enabled() else None,
+        "paypal_mode": payments.mode(),
+        "areas": list(addr._area_data().get("areas", {})),
         "international_phones": settings.allow_international_phones,
         "trades": TRADES,
     }
@@ -107,6 +110,11 @@ def submit_request(data: RequestIn, request: Request, bg: BackgroundTasks, db: S
     job = create_job(db, data, "web", "Customer")
     db.commit()
     bg.add_task(push.notify_new_request, job.id)
+    from .. import dispatch
+    placed = dispatch.try_assign(db, job)
+    db.commit()
+    if placed:
+        dispatch.announce(bg, [job.id])
     return {"code": job.code, "tracking_token": job.tracking_token}
 
 
@@ -138,6 +146,7 @@ def track(token: str, db: Session = Depends(get_db)):
         "company_name": settings.company_name,
         "location": live,
         "destination": there,
+        "payment": billing.view(job),
     }
     job_id = job.id
     db.commit()  # done with the database before (maybe) asking Google
@@ -153,3 +162,101 @@ def media(name: str):
     if not path.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
+
+
+
+# ---------- Paying on the tracking page ----------
+
+def _job_by_token(db: Session, token: str) -> Job:
+    job = db.scalar(select(Job).where(Job.tracking_token == token))
+    if not job:
+        raise HTTPException(status_code=404, detail="We couldn't find this request.")
+    return job
+
+
+@router.post("/track/{token}/pay/order")
+def pay_order(token: str, request: Request, db: Session = Depends(get_db)):
+    """Start a PayPal payment for the job's price (the amount comes from our records, not the browser)."""
+    from ..ratelimit import limit
+    limit(request, f"pay-{token[:16]}", 15, 600, "Too many payment attempts. Please wait a few minutes or call us.")
+    job = _job_by_token(db, token)
+    if job.status != "done":
+        raise HTTPException(status_code=409, detail="You can pay once the job is done.")
+    if billing.status(job) in ("paid", "pending"):
+        raise HTTPException(status_code=409, detail="This job has already been paid.")
+    if not payments.enabled():
+        raise HTTPException(status_code=503, detail="Online payment isn't available right now. Please call us to pay.")
+    amount = billing.amount_due(job)
+    if not amount:
+        raise HTTPException(status_code=409, detail="There's no price for this job yet. Please call us.")
+    job_id, code = job.id, job.code
+    description = f"{settings.company_name or 'Miami Rescue 24/7'} {code}: {job.service.name_en if job.service else job.trade}"
+    db.commit()  # done with the database before talking to PayPal
+    order_id = payments.create_order(job_id, code, description, amount)
+    from ..models import Payment
+    db.add(Payment(job_id=job_id, mode=payments.mode(), order_id=order_id, amount_cents=amount))
+    db.commit()
+    return {"order_id": order_id}
+
+
+@router.post("/track/{token}/pay/capture")
+def pay_capture(token: str, data: CaptureIn, db: Session = Depends(get_db)):
+    """The customer approved in PayPal: capture it and check PayPal's answer before marking it paid."""
+    from ..models import Payment
+    job = _job_by_token(db, token)
+    pay = db.scalar(select(Payment).where(Payment.order_id == data.order_id, Payment.job_id == job.id))
+    if not pay:
+        raise HTTPException(status_code=404, detail="We couldn't find this payment.")
+    if pay.status not in ("completed", "pending"):
+        order_id = pay.order_id
+        db.commit()  # done with the database before talking to PayPal
+        result = payments.capture_order(order_id)
+        _, problem = billing.apply_capture(db, order_id, result, actor="Customer (PayPal)")
+        if problem:
+            raise HTTPException(status_code=409, detail="We couldn't confirm the payment. Please call us and we'll sort it out.")
+    db.expire_all()
+    return billing.view(_job_by_token(db, token))
+
+
+@router.post("/paypal/webhook")
+async def paypal_webhook(request: Request):
+    """PayPal tells us about completed payments and refunds. Only events PayPal vouches for count."""
+    import json as _json
+    from starlette.concurrency import run_in_threadpool
+    try:
+        event = _json.loads(await request.body())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Not JSON.")
+    ok = await run_in_threadpool(payments.verify_webhook, request.headers, event)
+    if not ok:
+        raise HTTPException(status_code=400, detail="Webhook not verified.")
+    await run_in_threadpool(_handle_webhook, event)
+    return {"ok": True}
+
+
+def _handle_webhook(event: dict) -> None:
+    from ..db import SessionLocal
+    from ..models import Payment
+    kind, res = event.get("event_type", ""), event.get("resource") or {}
+    with SessionLocal() as db:
+        if kind == "PAYMENT.CAPTURE.COMPLETED" or kind == "PAYMENT.CAPTURE.PENDING":
+            order_id = ((res.get("supplementary_data") or {}).get("related_ids") or {}).get("order_id")
+            pay = db.scalar(select(Payment).where(Payment.order_id == order_id)) if order_id else None
+            if pay:
+                amount = res.get("amount") or {}
+                billing.apply_capture(db, pay.order_id, {
+                    "capture_id": res.get("id"), "capture_status": res.get("status"),
+                    "currency": amount.get("currency_code"),
+                    "amount_cents": payments.cents(amount["value"]) if amount.get("value") else None,
+                    "custom_id": res.get("custom_id"), "payer_email": None,
+                }, actor="PayPal")
+        elif kind in ("PAYMENT.CAPTURE.REFUNDED", "PAYMENT.CAPTURE.REVERSED"):
+            capture_id = res.get("id") if kind.endswith("REVERSED") else next(
+                (l["href"].rstrip("/").rsplit("/", 1)[-1] for l in res.get("links", []) if l.get("rel") == "up"), None)
+            if capture_id:
+                billing.apply_refund(db, capture_id)
+        elif kind == "PAYMENT.CAPTURE.DENIED":
+            pay = db.scalar(select(Payment).where(Payment.capture_id == res.get("id")))
+            if pay and pay.status != "failed":
+                pay.status = "failed"
+                db.commit()

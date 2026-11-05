@@ -23,8 +23,9 @@ from ..routers.public import create_job, set_address
 from ..schemas import (
     PushEndpointIn, PushSubIn,
     AssignIn, JobUpdateIn, LicenseIn, NoteIn, StaffJobIn, StatusIn,
-    CardIn, CompanyLicenseIn, CoverageIn, PasswordIn, TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
+    AmountIn, AvailabilityIn, DispatchSettingsIn, CardIn, CompanyLicenseIn, CoverageIn, PasswordIn, TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
 )
+from .. import dispatch
 from ..security import confirm_password, current_owner, current_user
 from ..serializers import company_license_out, job_detail, job_out, tech_out
 from ..trades import DBPR_LOOKUP_URL, LICENSE_TYPES, trade_label
@@ -75,9 +76,14 @@ def list_jobs(days: int = 2, q: str = "", user: User = Depends(current_user), db
 
 
 @router.post("/jobs", status_code=201)
-def create_staff_job(data: StaffJobIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_staff_job(data: StaffJobIn, bg: BackgroundTasks, user: User = Depends(current_user), db: Session = Depends(get_db)):
     job = create_job(db, data, "phone", user.name)
     db.commit()
+    if dispatch.try_assign(db, job):
+        db.commit()
+        dispatch.announce(bg, [job.id])
+    else:
+        db.commit()  # keeps the reason it couldn't be placed yet
     return detail(db, job)
 
 
@@ -155,6 +161,7 @@ def assign(job_id: int, data: AssignIn, bg: BackgroundTasks,
     job.technician_id, job.technician = tech.id, tech
     job.technician_name = tech.name
     job.notify_problem = None  # fresh messages go out for the new assignment
+    dispatch.hold(job)  # decided by hand: auto-dispatch leaves it alone
     apply_status(job, "assigned")
     text = f"Assigned to {tech.name}"
     if previous and previous.id != tech.id:
@@ -176,14 +183,15 @@ def unassign(job_id: int, user: User = Depends(current_user), db: Session = Depe
     name = job.technician.name if job.technician else "technician"
     job.technician_id, job.technician = None, None
     job.technician_name = None
+    dispatch.hold(job)  # unassigned by hand: auto-dispatch won't just put someone back on it
     apply_status(job, "new")
-    log(job, user.name, "unassigned", f"Removed {name}. Job is back to New.")
+    log(job, user.name, "unassigned", f"Removed {name}. Job is back to New, held for manual assignment.")
     db.commit()
     return detail(db, job)
 
 
 @router.post("/jobs/{job_id}/status")
-def set_status(job_id: int, data: StatusIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def set_status(job_id: int, data: StatusIn, bg: BackgroundTasks, user: User = Depends(current_user), db: Session = Depends(get_db)):
     job = get_job(db, job_id)
     if data.status == "new" and job.technician_id:
         raise HTTPException(status_code=409, detail="Unassign the technician to move the job back to New.")
@@ -199,6 +207,10 @@ def set_status(job_id: int, data: StatusIn, user: User = Depends(current_user), 
         detail_text += f". Reason: {data.reason.strip()}"
     log(job, user.name, "status", detail_text + ".")
     db.commit()
+    assigned = dispatch.run_waiting(db) if data.status in ("done", "cancelled", "new") else []
+    if assigned:
+        db.commit()
+        dispatch.announce(bg, assigned)
     return detail(db, job)
 
 
@@ -233,6 +245,8 @@ def delete_job(job_id: int, data: PasswordIn, request: Request,
     job = get_job(db, job_id)
     if job.status != "cancelled":
         raise HTTPException(status_code=409, detail="Only cancelled jobs can be deleted.")
+    if job.payments:
+        raise HTTPException(status_code=409, detail="This job has payment records, so it's kept for the books. It stays in Closed.")
     db.add(AuditLog(actor=user.name, action="job_deleted", technician_id=None,
                     detail=f"Deleted cancelled job {job.code} ({job.customer_name}, {job.address})."))
     db.delete(job)
@@ -336,7 +350,8 @@ def tech_response(db: Session, tech: Technician) -> dict:
 
 @router.post("/technicians", status_code=201)
 def create_technician(data: TechnicianIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    tech = Technician(name=data.name.strip(), phone=normalize_phone(data.phone), trades=sorted(set(data.trades)))
+    tech = Technician(name=data.name.strip(), phone=normalize_phone(data.phone), trades=sorted(set(data.trades)),
+                      areas=data.areas)
     db.add(tech)
     db.flush()
     audit(db, user, "tech_added", tech, f"Added {tech.name} ({tech.phone}), trades: {', '.join(tech.trades)}.")
@@ -345,7 +360,7 @@ def create_technician(data: TechnicianIn, user: User = Depends(current_user), db
 
 
 @router.patch("/technicians/{tech_id}")
-def update_technician(tech_id: int, data: TechnicianUpdateIn,
+def update_technician(tech_id: int, data: TechnicianUpdateIn, bg: BackgroundTasks,
                       user: User = Depends(current_user), db: Session = Depends(get_db)):
     tech = get_tech(db, tech_id)
     changes = []
@@ -364,9 +379,17 @@ def update_technician(tech_id: int, data: TechnicianUpdateIn,
     if data.active is not None and data.active != tech.active:
         changes.append("reactivated" if data.active else "deactivated")
         tech.active = data.active
+    if data.areas is not None and data.areas != sorted(tech.areas or []):
+        changes.append(f"areas → {', '.join(data.areas) or 'none'}")
+        tech.areas = data.areas
+    if data.available is not None and data.available != tech.available:
+        changes.append("available for jobs" if data.available else "off duty")
+        tech.available = data.available
     if changes:
         audit(db, user, "tech_changed", tech, "; ".join(changes) + ".")
     db.commit()
+    if changes:
+        _redispatch(db, bg)
     return tech_response(db, tech)
 
 
@@ -448,7 +471,7 @@ def update_license(tech_id: int, license_id: int, data: LicenseIn,
 
 
 @router.post("/technicians/{tech_id}/licenses/{license_id}/verify")
-def verify_license(tech_id: int, license_id: int, data: VerifyIn,
+def verify_license(tech_id: int, license_id: int, data: VerifyIn, bg: BackgroundTasks,
                    user: User = Depends(current_owner), db: Session = Depends(get_db)):
     """Owner only: confirms the license was checked on DBPR (active, right person, same expiry)."""
     if not data.confirmed:
@@ -471,6 +494,7 @@ def verify_license(tech_id: int, license_id: int, data: VerifyIn,
     lic.verified_at, lic.verified_by = utcnow(), user.name
     audit(db, user, "license_verified", tech, f"Verified {describe(lic)} on DBPR.")
     db.commit()
+    _redispatch(db, bg)
     return tech_response(db, tech)
 
 
@@ -592,7 +616,7 @@ def update_company_license(cl_id: int, data: CompanyLicenseIn, user: User = Depe
 
 
 @router.post("/company-licenses/{cl_id}/verify")
-def verify_company_license(cl_id: int, data: VerifyIn, user: User = Depends(current_owner), db: Session = Depends(get_db)):
+def verify_company_license(cl_id: int, data: VerifyIn, bg: BackgroundTasks, user: User = Depends(current_owner), db: Session = Depends(get_db)):
     """Owner only: the company license was checked on DBPR (active, the right company, same expiry)."""
     if not data.confirmed:
         raise HTTPException(status_code=422, detail="Tick the box to confirm you checked it on DBPR.")
@@ -607,6 +631,7 @@ def verify_company_license(cl_id: int, data: VerifyIn, user: User = Depends(curr
     cl.verified_at, cl.verified_by = utcnow(), user.name
     audit(db, user, "company_license_verified", None, f"Verified {describe_company(cl)} on DBPR.")
     db.commit()
+    _redispatch(db, bg)
     return company_response(db, cl)
 
 
@@ -626,7 +651,7 @@ def delete_company_license(cl_id: int, user: User = Depends(current_user), db: S
 
 
 @router.post("/technicians/{tech_id}/coverage", status_code=201)
-def add_coverage(tech_id: int, data: CoverageIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def add_coverage(tech_id: int, data: CoverageIn, bg: BackgroundTasks, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """This technician works under that company license."""
     tech = get_tech(db, tech_id)
     cl = get_company_license(db, data.company_license_id)
@@ -636,6 +661,7 @@ def add_coverage(tech_id: int, data: CoverageIn, user: User = Depends(current_us
             tech.trades = sorted(set((tech.trades or []) + [cl.trade]))
         audit(db, user, "coverage_added", tech, f"Covered by {describe_company(cl)}.")
         db.commit()
+        _redispatch(db, bg)
     return tech_response(db, tech)
 
 
@@ -705,3 +731,83 @@ def live_locations(user: User = Depends(current_user), db: Session = Depends(get
     for r in rows:
         r["eta"] = location.eta(r["job"]["id"], r["location"], r["destination"])
     return {"on_the_way": rows, "maps_key": settings.google_maps_browser_key or None}
+
+
+
+# ---------- Auto-dispatch ----------
+
+def _redispatch(db: Session, bg: BackgroundTasks) -> None:
+    """Something changed that may let waiting jobs be placed: try them (only if auto-dispatch is on)."""
+    assigned = dispatch.run_waiting(db)
+    db.commit()
+    if assigned:
+        dispatch.announce(bg, assigned)
+
+
+def dispatch_view(db: Session) -> dict:
+    cfg = dispatch.get_settings(db)
+    techs = db.scalars(select(Technician).where(Technician.active)).all()
+    return {**cfg, "technicians_without_area": sorted(t.name for t in techs if not t.areas),
+            "technicians_off_duty": sorted(t.name for t in techs if not t.available)}
+
+
+@router.get("/dispatch/settings")
+def read_dispatch_settings(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return dispatch_view(db)
+
+
+@router.put("/dispatch/settings")
+def update_dispatch_settings(data: DispatchSettingsIn, bg: BackgroundTasks,
+                             user: User = Depends(current_user), db: Session = Depends(get_db)):
+    before = dispatch.get_settings(db)
+    after = dispatch.save_settings(db, user.name, on=data.on, max_open_jobs=data.max_open_jobs)
+    if after != before:
+        parts = []
+        if after["on"] != before["on"]:
+            parts.append("turned auto-dispatch " + ("on" if after["on"] else "off"))
+        if after["max_open_jobs"] != before["max_open_jobs"]:
+            parts.append(f"open-job limit {before['max_open_jobs']} → {after['max_open_jobs']}")
+        db.add(AuditLog(actor=user.name, action="dispatch_settings", technician_id=None, detail="; ".join(parts).capitalize() + "."))
+    db.commit()
+    _redispatch(db, bg)
+    return dispatch_view(db)
+
+
+@router.post("/jobs/{job_id}/auto")
+def release_to_auto(job_id: int, bg: BackgroundTasks, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Undo the manual hold on a waiting job and let auto-dispatch place it now."""
+    job = get_job(db, job_id)
+    if job.status != "new":
+        raise HTTPException(status_code=409, detail="Only jobs waiting for a technician can go back to auto-assign.")
+    if not dispatch.get_settings(db)["on"]:
+        raise HTTPException(status_code=409, detail="Auto-dispatch is off. Turn it on first.")
+    job.auto_hold = False
+    log(job, user.name, "note", "Released to auto-dispatch.")
+    db.commit()
+    if dispatch.try_assign(db, job):
+        db.commit()
+        dispatch.announce(bg, [job.id])
+    else:
+        db.commit()
+    return detail(db, job)
+
+
+
+# ---------- Price of a job ----------
+
+@router.patch("/jobs/{job_id}/amount")
+def set_amount(job_id: int, data: AmountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Change what the customer pays for this job (or go back to the service's fixed price)."""
+    from .. import billing, payments
+    job = get_job(db, job_id)
+    if billing.status(job) in ("paid", "pending"):
+        raise HTTPException(status_code=409, detail="This job is already paid. Refund it in PayPal to change the amount.")
+    before = billing.amount_due(job)
+    job.amount_cents = int(data.amount_usd * 100) if data.amount_usd is not None else None
+    after = billing.amount_due(job)
+    if before != after:
+        fmt = lambda c: f"${payments.money(c)}" if c else "no price"  # noqa: E731
+        why = "" if data.amount_usd is not None else " (back to the service price)"
+        log(job, user.name, "note", f"Amount changed from {fmt(before)} to {fmt(after)}{why}.")
+    db.commit()
+    return detail(db, job)

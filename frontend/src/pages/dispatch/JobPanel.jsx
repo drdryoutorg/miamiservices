@@ -5,6 +5,57 @@ import { ChevronDown, Copy, Phone, Pin, TradeIcon } from "../../components/icons
 import { STATUS, copyText, dateTimeOf, prettyPhone, timeOf } from "../../lib/format";
 import { href, navigate } from "../../lib/router";
 import { openWhatsApp, whatsappWebUrl } from "../../lib/whatsapp";
+import { usd } from "../../lib/paypal";
+
+function PaymentBlock({ job, busy, act }) {
+  const p = job.payment;
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  if (!p) return null;
+  const done = p.status === "paid" || p.status === "pending";
+  const paid = p.attempts.find((a) => a.status === "completed" || a.status === "pending");
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-2xl font-bold tabular-nums">{p.amount_cents ? usd(p.amount_cents) : "No price"}</p>
+        {!done && !editing && (
+          <button className="text-sm font-semibold text-tide" onClick={() => { setValue(p.amount_cents ? (p.amount_cents / 100).toFixed(2) : ""); setEditing(true); }}>Change amount</button>
+        )}
+      </div>
+      <p className="text-sm text-muted">
+        {p.amount_source === "job" ? "Set for this job" : `Fixed price for ${job.service.name_en}`}
+        {p.amount_source === "job" && p.service_price_cents ? ` (service price ${usd(p.service_price_cents)})` : ""}
+      </p>
+      {editing && (
+        <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={async (e) => {
+          e.preventDefault();
+          if (await act("amount", () => api.setJobAmount(job.id, value))) setEditing(false);
+        }}>
+          <span className="text-lg font-semibold">$</span>
+          <Input size="sm" className="w-32" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} aria-label="Amount in dollars" />
+          <Button size="sm" type="submit" disabled={busy === "amount"}>{busy === "amount" ? <Spinner /> : "Save"}</Button>
+          {p.amount_source === "job" && (
+            <Button size="sm" type="button" variant="ghost" onClick={async () => { if (await act("amount", () => api.setJobAmount(job.id, null))) setEditing(false); }}>Use service price</Button>
+          )}
+          <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+        </form>
+      )}
+      <div className="mt-3">
+        {p.status === "paid" && paid && (
+          <p className="text-[15px]"><span className="font-semibold text-st-done">Paid</span>{paid.completed_at ? ` ${dateTimeOf(paid.completed_at)}` : ""} by PayPal
+            {paid.mode === "sandbox" && <span className="ml-2 rounded bg-st-arrived/10 px-1.5 py-0.5 text-xs font-semibold text-st-arrived">Test payment</span>}
+          </p>
+        )}
+        {p.status === "pending" && <p className="text-[15px] font-semibold text-st-arrived">PayPal payment pending</p>}
+        {p.status === "refunded" && <p className="text-[15px] font-semibold text-muted">Refunded in PayPal</p>}
+        {(p.status === "unpaid" || p.status === "no_price") && (
+          <p className="text-sm text-muted">{job.status === "done" ? "Not paid yet. The customer can pay on their tracking page." : "The customer can pay on their tracking page once the job is done."}</p>
+        )}
+        {paid && <p className="mt-1 break-all text-xs text-muted">PayPal transaction {paid.capture_id}{paid.payer_email ? `, ${paid.payer_email}` : ""}</p>}
+      </div>
+    </div>
+  );
+}
 import { JobFields } from "./NewJobModal";
 
 const STEPS = [["created_at", "Received"], ["assigned_at", "Assigned"], ["en_route_at", "On the way"], ["arrived_at", "Arrived"], ["done_at", "Done"]];
@@ -34,7 +85,7 @@ function Fold({ title, children, open, onToggle }) {
   );
 }
 
-export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAssign, onDelete, user }) {
+export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAssign, onDelete, user, autoOn = false }) {
   const [job, setJob] = useState(null);
   const [services, setServices] = useState([]);
   const [error, setError] = useState("");
@@ -165,8 +216,17 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAss
                 )}
               </div>
             ) : open ? (
-              <Button className="w-full" onClick={() => onAssign(job)}>Assign technician</Button>
+              <div className="space-y-3">
+                {job.dispatch_note && <p className="text-sm text-st-arrived">Auto-assign: {job.dispatch_note}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Button className="flex-1" onClick={() => onAssign(job)}>Assign technician</Button>
+                  {autoOn && job.auto_hold && (
+                    <Button variant="secondary" disabled={!!busy} onClick={() => act("auto", () => api.releaseToAuto(job.id))}>Let auto-assign pick</Button>
+                  )}
+                </div>
+              </div>
             ) : <p className="text-[15px] text-muted">Nobody was assigned.</p>}
+            {job.technician && job.auto_assigned && <p className="mt-2 text-sm text-muted">Assigned automatically. Reassign or unassign to take over.</p>}
           </Section>
 
           {job.status !== "cancelled" ? (
@@ -223,6 +283,10 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAss
                 {job.whatsapp[0] && <a className="text-muted underline" target="_blank" rel="noopener" href={whatsappWebUrl(job.whatsapp[0].to, job.whatsapp[0].text)}>WhatsApp Web</a>}
               </div>
             </Section>
+          )}
+
+          {job.status !== "cancelled" && (
+            <Section title="Payment"><PaymentBlock job={job} busy={busy} act={act} /></Section>
           )}
 
           <Section title="Notes for the technician">
