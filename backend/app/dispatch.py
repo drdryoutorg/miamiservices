@@ -79,6 +79,22 @@ def pick(db: Session, job: Job, cfg: dict) -> tuple[Technician | None, str]:
     return room[0], ""
 
 
+def favorite_problem(db: Session, job: Job, tech: Technician | None, cfg: dict) -> str | None:
+    """Why the customer's favorite can't take this job right now (same rules as everyone), or None."""
+    if not tech or not tech.active:
+        return "is no longer with Miami Rescue"
+    area = area_of(job.zip_code)
+    if not area or area not in (tech.areas or []):
+        return f"doesn't cover {area or 'this address'}"
+    if not tech.available:
+        return "is off duty"
+    if not check(tech, job.trade).ok:
+        return f"isn't licensed and listed for {trade_label(job.trade)}"
+    if _open_counts(db).get(tech.id, 0) >= max(1, int(cfg.get("max_open_jobs", 1))):
+        return "is busy on another job"
+    return None
+
+
 def try_assign(db: Session, job: Job, cfg: dict | None = None) -> bool:
     """Assign this job automatically if auto-dispatch is on and the job is waiting. Returns True if it did."""
     cfg = cfg or get_settings(db)
@@ -89,7 +105,12 @@ def try_assign(db: Session, job: Job, cfg: dict | None = None) -> bool:
     db.refresh(job)
     if job.status != "new" or job.technician_id or job.auto_hold:
         return False
-    tech, reason = pick(db, job, cfg)
+    favorite = db.get(Technician, job.favorite_technician_id) if job.favorite_technician_id else None
+    favorite_skip = favorite_problem(db, job, favorite, cfg) if job.favorite_technician_id else None
+    if job.favorite_technician_id and not favorite_skip:
+        tech, reason = favorite, ""
+    else:
+        tech, reason = pick(db, job, cfg)
     if not tech:
         if job.dispatch_note != reason:
             job.dispatch_note = reason
@@ -102,7 +123,12 @@ def try_assign(db: Session, job: Job, cfg: dict | None = None) -> bool:
     job.auto_assigned, job.dispatch_note = True, None
     apply_status(job, "assigned")
     why = "free now" if open_now == 0 else f"{open_now} other open job{'s' if open_now > 1 else ''}"
-    log(job, ACTOR, "assigned", f"Auto-assigned to {tech.name}: {why}, covers {area_of(job.zip_code)}. {result.reason}")
+    if job.favorite_technician_id and tech.id == job.favorite_technician_id:
+        log(job, ACTOR, "assigned", f"Auto-assigned to the customer's favorite, {tech.name}: {why}. {result.reason}")
+    else:
+        if job.favorite_technician_id:
+            log(job, ACTOR, "note", f"The customer's favorite, {job.favorite_name}, {favorite_skip}, so another verified technician was assigned.")
+        log(job, ACTOR, "assigned", f"Auto-assigned to {tech.name}: {why}, covers {area_of(job.zip_code)}. {result.reason}")
     return True
 
 

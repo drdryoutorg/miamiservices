@@ -81,15 +81,20 @@ def _api(method: str, path: str, json: dict | None = None, request_id: str | Non
 
 # ---- Orders ----
 
-def create_order(job_id: int, code: str, description: str, amount_cents: int) -> str:
+def create_order(job_id: int, invoice_id: str, description: str, items: list[tuple[str, int]]) -> str:
+    """items: (name, cents) lines, e.g. the service and the tip; PayPal's receipt lists them."""
+    total = sum(c for _, c in items)
     body = {
         "intent": "CAPTURE",
         "purchase_units": [{
-            "reference_id": code,
+            "reference_id": invoice_id,
             "custom_id": str(job_id),
-            "invoice_id": code,             # PayPal refuses a second payment on the same invoice
+            "invoice_id": invoice_id,       # PayPal refuses a second payment on the same invoice
             "description": description[:127],
-            "amount": {"currency_code": "USD", "value": money(amount_cents)},
+            "amount": {"currency_code": "USD", "value": money(total),
+                       "breakdown": {"item_total": {"currency_code": "USD", "value": money(total)}}},
+            "items": [{"name": name[:127], "quantity": "1", "category": "DIGITAL_GOODS",
+                       "unit_amount": {"currency_code": "USD", "value": money(c)}} for name, c in items],
         }],
         "application_context": {
             "brand_name": (settings.company_name or "Miami Rescue 24/7")[:127],

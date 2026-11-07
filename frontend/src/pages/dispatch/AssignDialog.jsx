@@ -10,7 +10,9 @@ function Row({ c, action }) {
     <li className="flex items-center gap-3 py-3">
       <Avatar src={c.photo_url} name={c.name} size={40} />
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">{c.name}</p>
+        <p className="flex items-center gap-2 font-semibold">{c.name}
+          {c.favorite && <span className="rounded-md bg-flare/10 px-1.5 py-0.5 text-xs font-semibold text-flare">♥ Customer's favorite</span>}
+        </p>
         <p className="text-sm text-muted">{c.active_jobs ? `${c.active_jobs} open job${c.active_jobs > 1 ? "s" : ""}` : "Free now"}</p>
       </div>
       {action}

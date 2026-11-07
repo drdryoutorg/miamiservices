@@ -4,6 +4,8 @@ import { Button, ErrorNote, Field, Input, Spinner, Wordmark } from "../../compon
 import { DEMO } from "../../lib/router";
 import Board from "./Board";
 import LiveMapPage from "./LiveMapPage";
+import ReviewsPage from "./ReviewsPage";
+import SignalsPage from "./SignalsPage";
 import Technicians from "./Technicians";
 
 function Login({ onDone }) {
@@ -46,6 +48,18 @@ function Login({ onDone }) {
 export default function Dispatch() {
   const [user, setUser] = useState(undefined);
   const [tab, setTab] = useState("jobs");
+  const [needsCall, setNeedsCall] = useState(0);
+  const [signals, setSignals] = useState(0);
+  useEffect(() => {
+    if (!user) return undefined;
+    const check = () => {
+      api.reviewsAttention().then((d) => setNeedsCall(d.needs_call)).catch(() => {});
+      if (user.role === "owner") api.signalCount().then((d) => setSignals(d.open)).catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 20000);
+    return () => clearInterval(timer);
+  }, [user]);
 
   useEffect(() => {
     document.title = "Dispatch | Miami Rescue 24/7";
@@ -61,11 +75,12 @@ export default function Dispatch() {
   };
   const onAuthError = (e) => { if (e?.status === 401) setUser(null); };
 
-  const navItem = (id, label) => (
+  const navItem = (id, label, count = 0, countLabel = "") => (
     <button onClick={() => setTab(id)} aria-current={tab === id ? "page" : undefined}
       className={`-mb-px flex h-16 items-center border-b-2 px-1 text-[15px] font-semibold transition-colors duration-150 ${
         tab === id ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}>
       {label}
+      {count > 0 && <span className="ml-1.5 min-w-[1.25rem] rounded-full bg-flare px-1.5 text-center text-xs font-bold leading-5 text-white" aria-label={`${count} ${countLabel}`}>{count}</span>}
     </button>
   );
 
@@ -82,6 +97,8 @@ export default function Dispatch() {
             {navItem("jobs", "Jobs")}
             {navItem("map", "Map")}
             {navItem("techs", "Technicians")}
+            {navItem("reviews", "Reviews", needsCall, "need a call")}
+            {user.role === "owner" && navItem("signals", "Signals", signals, "to review")}
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right leading-tight md:block">
@@ -93,8 +110,10 @@ export default function Dispatch() {
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
-        {tab === "jobs" ? <Board onAuthError={onAuthError} user={user} />
+        {tab === "jobs" ? <Board onAuthError={onAuthError} user={user} needsCall={needsCall} onOpenReviews={() => setTab("reviews")} />
           : tab === "map" ? <LiveMapPage onAuthError={onAuthError} />
+          : tab === "reviews" ? <ReviewsPage onAuthError={onAuthError} user={user} onCountChange={setNeedsCall} />
+          : tab === "signals" ? <SignalsPage onAuthError={onAuthError} onCountChange={setSignals} />
           : <Technicians onAuthError={onAuthError} user={user} />}
       </main>
     </div>

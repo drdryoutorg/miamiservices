@@ -207,6 +207,43 @@ function Block({ title, children, aside }) {
   );
 }
 
+function TipsBlock({ techId, isOwner }) {
+  const [tips, setTips] = useState(null);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const money = (c) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  useEffect(() => { api.technicianTips(techId).then(setTips).catch(() => {}); }, [techId]);
+  if (!tips) return null;
+  return (
+    <Block title="Tips (100% theirs)">
+      <p className="text-[15px]">
+        <span className="font-semibold">{money(tips.earned_cents)}</span> earned, {money(tips.paid_out_cents)} paid out,{" "}
+        <span className={tips.owed_cents ? "font-semibold text-st-arrived" : ""}>{money(tips.owed_cents)} owed</span>
+      </p>
+      {!!tips.jobs.length && <p className="mt-1 text-sm text-muted">{tips.jobs.slice(0, 6).map((j) => `${j.code} ${money(j.tip_cents)}`).join(", ")}</p>}
+      {isOwner && tips.owed_cents > 0 && (
+        <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+          e.preventDefault(); setBusy(true); setErr("");
+          try { setTips(await api.recordTipPayout(techId, amount || (tips.owed_cents / 100).toFixed(2), note)); setAmount(""); setNote(""); }
+          catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+        }}>
+          <Field label="Pay out ($)">{(p) => <Input {...p} size="sm" className="w-28" inputMode="decimal" placeholder={(tips.owed_cents / 100).toFixed(2)} value={amount} onChange={(e) => setAmount(e.target.value)} />}</Field>
+          <Field label="How (optional)" className="min-w-[10rem] flex-1">{(p) => <Input {...p} size="sm" placeholder="Zelle, cash, payroll" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />}</Field>
+          <Button size="sm" type="submit" className="h-10" disabled={busy}>{busy ? <Spinner /> : "Record payout"}</Button>
+        </form>
+      )}
+      {err && <div className="mt-2"><ErrorNote>{err}</ErrorNote></div>}
+      {!!tips.payouts?.length && (
+        <ul className="mt-3 space-y-1 text-sm text-muted">
+          {tips.payouts.slice(0, 5).map((p, i) => <li key={i}>{money(p.amount_cents)} paid out by {p.recorded_by}, {dateTimeOf(p.paid_at)}{p.note ? ` (${p.note})` : ""}</li>)}
+        </ul>
+      )}
+    </Block>
+  );
+}
+
 function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, onSaved, onDeleted, areas = [] }) {
   const [t, setT] = useState(tech);
   const [form, setForm] = useState({ name: tech.name, phone: tech.phone, trades: tech.trades, areas: tech.areas ?? [], available: tech.available ?? true });
@@ -293,6 +330,8 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
               {dirty && <div className="flex justify-end"><Button type="submit" disabled={busy === "save" || !form.trades.length}>{busy === "save" ? <Spinner /> : "Save changes"}</Button></div>}
             </form>
           </Block>
+
+          <TipsBlock techId={t.id} isOwner={isOwner} />
 
           <Block title="How they're licensed">
             <p className="-mt-1 mb-5 text-sm text-muted">
@@ -683,7 +722,7 @@ export default function Technicians({ onAuthError, user }) {
                         {t.active && t.available === false && <span className="shrink-0 rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-xs font-semibold text-muted">Off duty</span>}
                         {t.active && !t.areas?.length && <span className="shrink-0 rounded-md bg-st-arrived/10 px-1.5 py-0.5 text-xs font-semibold text-st-arrived">No county</span>}
                       </p>
-                      <p className="truncate text-sm text-muted">{t.trades.map((tr) => tradeLabel(tr)).join(", ")}{t.areas?.length ? ` in ${t.areas.join(", ")}` : ""}</p>
+                      <p className="truncate text-sm text-muted">{t.trades.map((tr) => tradeLabel(tr)).join(", ")}{t.areas?.length ? ` in ${t.areas.join(", ")}` : ""}{t.favorites ? `, ♥ ${t.favorites}` : ""}</p>
                       <span className={`mt-1.5 inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold md:hidden ${TONE[st.tone]}`}>{st.label}</span>
                     </div>
                     <div className="hidden text-sm tabular-nums text-muted md:block">{prettyPhone(t.phone)}</div>

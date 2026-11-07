@@ -338,6 +338,83 @@ Notes:
 - Phones can delay notifications in battery-saving or Focus modes. For a job that needs a reply, the
   WhatsApp message (and a call) is still the backup.
 
+## Technician card (customer side)
+
+From the moment a job is assigned, the customer's tracking page shows who is coming: photo, **first name**,
+role ("Electrician", "Plumber"…), **License verified** (only when the technician passes the license check for
+this job's trade; trades with no state license show no badge), **jobs completed in Rescue**, stars and review
+count (from customer ratings; "No reviews yet" until then), the arrival time while on the way, and recent reviews.
+The card ends with "Contact only through Miami Rescue" and the company number, the job's fixed price, and the
+warranty line.
+
+**Never on the customer side:** the technician's surname, phone, WhatsApp, address, or any way to hire them
+directly (`backend/tests/test_tech_card.py` checks every status). The customer's WhatsApp message also uses the
+technician's first name only. Rescue assigns the technician; there is no directory, no "choose your technician"
+screen and no comparison between technicians.
+
+## Ratings (the automatic rating card)
+
+When a job is **Done**, a rating card appears by itself on the customer's tracking page and waits there until it's
+sent: stars (1 to 5), quick tags (good ones for 4-5 stars: On time, Professional, Quality work, Clean, Explained
+everything; problem ones for 1-3: Late, Unprofessional, Poor quality, Messy, Didn't explain), an optional comment,
+one Submit. One rating per job, only through the customer's own tracking link.
+
+- **Reputation is calculated, never edited:** the technician card's stars, review count and recent reviews come
+  straight from ratings (`reviews` table). Jobs completed counts finished Rescue jobs.
+- **1-2 stars = same-day call:** a phone notification to every dispatcher with Phone alerts on, a red banner on Jobs
+  and a red count on **Reviews**. A dispatcher calls the customer and presses **Mark called** (with a note).
+- **Reviews page:** every rating with its job, customer, technician, tags and comment; **By technician** shows
+  averages and how often each tag comes up, so patterns (repeated "Late") stand out over single ratings.
+- **Privacy:** technicians see their average, tag counts and comments only from ratings at least a week old, and only
+  once there are 3 or more, with no names, dates or job numbers, so no rating can be traced to a customer. On the
+  public card, phone numbers, emails and links in comments are removed. The owner can hide a review from the public
+  card (its stars still count). A rated job can't be deleted.
+
+## Tips (100% to the technician)
+
+The rating card ends with a tip: No tip (default), $10, $20, $30 or Other ($1 to $500), with "100% goes to <first name>".
+
+- **Paid through the live PayPal flow:** if the customer hasn't paid yet, the service and the tip are **one** PayPal
+  payment, with separate lines on PayPal's receipt ("MR-1042: …" and "Tip for Jose (100% to the technician)"). If they
+  already paid, the tip is a separate tip-only payment (PayPal invoice `MR-1042-TIP`). The customer's receipt on the
+  tracking page shows "Paid $2,520.00: service $2,500.00 + tip $20.00".
+- **Counted only when paid.** A refund (PayPal webhook) takes the tip back out.
+- **Technician:** "Your tips" on their jobs page: earned, paid out to them, still owed, and the tip per job.
+- **Payouts:** until a payout bank is connected, the owner records each payout on the technician's profile (Tips
+  section: amount and how, for example Zelle). It can never exceed what's owed, and every payout is in the history.
+
+## Favorite technician
+
+A preference inside dispatch, never a contact path. Customers have no accounts, so a favorite belongs to the
+customer's **phone number** (one favorite per customer).
+
+- **Save:** on a finished job's tracking page, "Save Jose as my favorite" (only the technician who did that job, only by
+  that customer). It can be changed or removed. The browser remembers it so the request form can offer it.
+- **Request:** the form shows "Request my favorite first (Jose)". The server applies it only if the favorite belongs to the
+  phone number on the request. On phone jobs, the dispatcher types the caller's number and sees their favorite
+  (staff only, name only) with "Ask for them first".
+- **Dispatch:** auto-dispatch offers the job to the favorite first, with exactly the same rules as everyone (license,
+  county, available, open-job limit). If he doesn't fit, it assigns another verified technician and logs why
+  ("The customer's favorite, Jose, is busy on another job…"). With auto-dispatch off, the assign dialog lists the
+  favorite first among those who can take it, tagged **Customer's favorite**.
+- **Customer is told:** "Your favorite, Jose, is on this job" or "Jose wasn't available, so we assigned another verified
+  technician".
+- **Technician:** "Saved as a favorite by N customers" on his page; the Technicians list shows the count too.
+
+## Leakage signals (owner only)
+
+Two simple flags (brief rule 7) under **Signals**, visible only to the owner. They're signals, not proof: each shows its
+evidence, and the owner marks it reviewed with a note (recorded in the audit trail).
+
+- **Repeat client went quiet:** a customer had 2+ finished jobs with the same technician, their last job was with him,
+  and they haven't requested anything for 60 days (`QUIET_DAYS` in `backend/app/signals.py`).
+- **Cancelled, but looks completed:** a job cancelled after the technician arrived, or after it was marked done. This reads
+  the job's activity log, so it still counts if the job was reopened before being cancelled. Shows time on site, who
+  cancelled and the reason.
+
+A reviewed signal stays quiet unless something new happens (for example, the same pair has another job and goes quiet
+again).
+
 ## Payments (PayPal)
 
 When a job is **Done**, the customer's tracking page shows the amount and PayPal's button (PayPal account,

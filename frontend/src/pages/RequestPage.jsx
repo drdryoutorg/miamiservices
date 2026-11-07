@@ -3,8 +3,10 @@ import { api } from "../api";
 import { Button, ErrorNote, Field, LangToggle, LinkButton, Spinner, Wordmark, Input, Textarea } from "../components/ui";
 import { Check, Phone, TradeIcon } from "../components/icons";
 import { useLang } from "../lib/i18n";
+import { store } from "../lib/storage";
 import { href, navigate } from "../lib/router";
 import { prettyPhone } from "../lib/format";
+import { usd } from "../lib/paypal";
 import { requestErrors } from "../lib/validation";
 
 const EMPTY = { service_code: "", name: "", phone: "", street: "", unit: "", zip_code: "", description: "", website: "" };
@@ -21,6 +23,10 @@ export default function RequestPage() {
   const [services, setServices] = useState([]);
   const [config, setConfig] = useState(null);
   const [form, setForm] = useState(EMPTY);
+  // A favorite saved on a past job's tracking page (this browser). The server only applies it if it
+  // belongs to the phone number on this request.
+  const favorite = (() => { try { return JSON.parse(store.get("mr-favorite") || "null")?.name || null; } catch { return null; } })();
+  const [favoriteFirst, setFavoriteFirst] = useState(true);
   const [errors, setErrors] = useState({});
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState("");
@@ -73,8 +79,8 @@ export default function RequestPage() {
     }
     setSending(true);
     try {
-      const out = await api.createRequest({ ...form, language: lang });
-      setDone(out);
+      const out = await api.createRequest({ ...form, language: lang, favorite_first: !!favorite && favoriteFirst });
+      setDone({ ...out, price_cents: services.find((s) => s.code === form.service_code)?.price_cents ?? null });
       window.scrollTo(0, 0);
     } catch (err) {
       if (err.message === "out_of_area") setAddrIssue({ kind: "out_of_area", zip });
@@ -129,6 +135,7 @@ export default function RequestPage() {
               <h2 className="mt-4 text-2xl font-bold tracking-tight">{t("received")}</h2>
               <p className="mt-3 inline-block rounded-lg bg-ink/[0.05] px-3 py-1.5 text-xl font-bold tabular-nums">{done.code}</p>
               <p className="mt-4 text-[17px] leading-relaxed text-muted">{t("received_body", { code: done.code })}</p>
+              {done.price_cents != null && <p className="mt-3 text-[15px] font-semibold">{t("price_confirmed", { amount: usd(done.price_cents) })}</p>}
               <div className="mt-6 flex flex-col gap-2 sm:flex-row">
                 <Button size="lg" onClick={() => navigate(href("track", done.tracking_token))}>{t("follow")}</Button>
                 <Button size="lg" variant="secondary" onClick={() => { setDone(null); setForm(EMPTY); }}>{t("new_request")}</Button>
@@ -149,11 +156,13 @@ export default function RequestPage() {
                           className="sr-only" data-invalid={errors.service_code ? "true" : undefined} />
                         <span className="shrink-0 text-muted"><TradeIcon trade={s.trade} size={22} /></span>
                         <span className="flex-1 text-[15px] font-semibold leading-snug">{lang === "es" ? s.name_es : s.name_en}</span>
+                        {s.price_cents != null && <span className="shrink-0 text-[15px] font-bold tabular-nums">{s.price_cents % 100 ? usd(s.price_cents) : `$${(s.price_cents / 100).toLocaleString("en-US")}`}</span>}
                         {selected && <Check size={18} className="shrink-0" />}
                       </label>
                     );
                   })}
                 </div>
+                {services.some((s) => s.price_cents != null) && <p className="mt-3 text-sm text-muted">{t("price_note")}</p>}
                 {errors.service_code && <p id="service-error" className="mt-2 text-sm font-medium text-danger">{errors.service_code}</p>}
               </fieldset>
 
@@ -200,6 +209,16 @@ export default function RequestPage() {
                   <label>Website<input tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} /></label>
                 </div>
               </fieldset>
+
+              {favorite && (
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-paper p-4">
+                  <input type="checkbox" className="mt-1 h-5 w-5 accent-[rgb(var(--tide))]" checked={favoriteFirst} onChange={(e) => setFavoriteFirst(e.target.checked)} />
+                  <span>
+                    <span className="block font-semibold"><span className="text-flare" aria-hidden="true">♥</span> {t("fav_request", { name: favorite })}</span>
+                    <span className="block text-sm text-muted">{t("fav_request_note", { name: favorite })}</span>
+                  </span>
+                </label>
+              )}
 
               <ErrorNote>{failure}</ErrorNote>
 

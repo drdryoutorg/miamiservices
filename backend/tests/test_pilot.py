@@ -143,7 +143,7 @@ def test_assign_valid_license_and_whatsapp_links(staff):
     tech_msg = next(w for w in d["whatsapp"] if w["target"] == "technician")
     assert "https://app.example.com/t/" in tech_msg["text"]
     track = staff.get(f"/api/track/{job['tracking_token']}").json()
-    assert track["status"] == "assigned" and track["technician"]["name"] == "Carlos"
+    assert track["status"] == "assigned" and track["technician"]["name"] == "Carlos"  # first name only
     assert "phone" not in track["technician"]
 
 

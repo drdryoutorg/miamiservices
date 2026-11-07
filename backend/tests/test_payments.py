@@ -86,11 +86,14 @@ def pay(client, tracking):
 def test_full_payment(staff, client, paypal):
     jid, tracking, code = done_job(staff, client)
     t = client.get(f"/api/track/{tracking}").json()["payment"]
-    assert t == {"amount_cents": 250000, "currency": "USD", "status": "unpaid", "paid_at": None, "can_pay": True}
+    assert t == {"amount_cents": 250000, "currency": "USD", "status": "unpaid", "paid_at": None, "can_pay": True,
+                 "tip_cents": 0, "tip_paid_cents": 0, "paid_total_cents": 0,
+                 "due": {"kind": "service", "service": 250000, "tip": 0, "total": 250000}}
     r = pay(client, tracking)
     assert r.status_code == 200 and r.json()["status"] == "paid" and r.json()["can_pay"] is False
     sent = next(c[2] for c in paypal.calls if c[1] == "/v2/checkout/orders")["purchase_units"][0]
-    assert sent["amount"] == {"currency_code": "USD", "value": "2500.00"} and sent["invoice_id"] == code and sent["custom_id"] == str(jid)
+    assert sent["amount"]["currency_code"] == "USD" and sent["amount"]["value"] == "2500.00"
+    assert sent["invoice_id"] == code and sent["custom_id"] == str(jid) and len(sent["items"]) == 1
     d = staff.get(f"/api/jobs/{jid}").json()
     assert d["payment"]["status"] == "paid" and d["payment"]["attempts"][0]["capture_id"] == "CAP-ORDER1"
     assert d["payment"]["attempts"][0]["payer_email"] == "buyer@example.com" and d["payment"]["attempts"][0]["mode"] == "sandbox"

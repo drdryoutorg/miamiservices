@@ -8,7 +8,7 @@ import { ApiError } from "./error";
 import { store } from "../lib/storage";
 import { LICENSED_TRADES, TRADES, cleanLicenseNumber, licenseExample, licenseNumberOk, todayMiami, tradeLabel } from "../lib/format";
 
-const KEY = "mr-demo-v10";
+const KEY = "mr-demo-v15";
 const PUBLIC_BASE = "https://request.miamirescue247.com";
 const STAFF_BASE = "https://app.miamirescue247.com";
 const CONFIG = { company_name: "Miami Rescue 24/7", company_phone: "+13055550100", whatsapp_mode: "manual", trades: TRADES,
@@ -140,6 +140,9 @@ function seed() {
   const companies = [{ id: 1, company_name: "Shama Construction", trade: "plumbing", license_type: "CFC", number: "CFC1437781",
     expires_on: addDays(today, 420), ...ok }];
   techs.forEach((t) => { t.areas = ["Miami-Dade"]; t.available = true; });
+  const finished = jobs.find((j) => j.status === "done");
+  if (finished) finished.review = { id: 1, technician_id: finished.technician_id, technician_name: finished.technician_name, stars: 5,
+    tags: ["on_time", "professional"], comment: "Fixed our AC in under an hour. Very polite.", hidden: false, created_at: finished.done_at || now() };
   return { seq: { job: 5, tech: 7, lic: 6, event: 100, company: 1, card: 1 }, technicians: techs, jobs, audit, companies,
     dispatch: { on: false, max_open_jobs: 1 }, session: null };
 }
@@ -309,17 +312,33 @@ function pickTech(j) {
   room.sort((a, b) => (activeCount(a.id) - activeCount(b.id)) || (lastAt(a) < lastAt(b) ? -1 : lastAt(a) > lastAt(b) ? 1 : 0) || a.name.localeCompare(b.name));
   return [room[0], ""];
 }
+function favoriteProblem(j, t) {
+  if (!t || !t.active) return "is no longer with Miami Rescue";
+  const area = areaOf(j.zip_code);
+  if (!area || !(t.areas || []).includes(area)) return `doesn't cover ${area || "this address"}`;
+  if (t.available === false) return "is off duty";
+  if (!check(t, j.trade).ok) return `isn't licensed and listed for ${tradeLabel(j.trade)}`;
+  if (activeCount(t.id) >= Math.max(1, dispatchCfg().max_open_jobs || 1)) return "is busy on another job";
+  return null;
+}
 function tryAutoAssign(j) {
   if (!dispatchCfg().on || j.status !== "new" || j.technician_id || j.auto_hold) return false;
-  const [tech, reason] = pickTech(j);
+  const fav = j.favorite_technician_id ? techById(j.favorite_technician_id) : null;
+  const favSkip = j.favorite_technician_id ? favoriteProblem(j, fav) : null;
+  const [tech, reason] = j.favorite_technician_id && !favSkip ? [fav, ""] : pickTech(j);
   if (!tech) { j.dispatch_note = reason; return false; }
+  if (j.favorite_technician_id && tech.id !== j.favorite_technician_id) {
+    log(j, "Auto-dispatch", "note", `The customer's favorite, ${j.favorite_name}, ${favSkip}, so another verified technician was assigned.`);
+  }
   const open = activeCount(tech.id);
   j.technician_id = tech.id;
   j.technician_name = tech.name;
   j.auto_assigned = true;
   j.dispatch_note = null;
   applyStatus(j, "assigned");
-  log(j, "Auto-dispatch", "assigned", `Auto-assigned to ${tech.name}: ${open ? `${open} other open job${open > 1 ? "s" : ""}` : "free now"}, covers ${areaOf(j.zip_code)}. ${check(tech, j.trade).reason}`);
+  log(j, "Auto-dispatch", "assigned", tech.id === j.favorite_technician_id
+    ? `Auto-assigned to the customer's favorite, ${tech.name}: ${open ? "has other open jobs" : "free now"}. ${check(tech, j.trade).reason}`
+    : `Auto-assigned to ${tech.name}: ${open ? `${open} other open job${open > 1 ? "s" : ""}` : "free now"}, covers ${areaOf(j.zip_code)}. ${check(tech, j.trade).reason}`);
   return true;
 }
 function runWaiting() {
@@ -374,24 +393,158 @@ function log(job, actor, kind, detail) {
 const techById = (id) => db.technicians.find((t) => t.id === id);
 const serviceOf = (code) => SERVICES.find((s) => s.code === code);
 
+// ---------- Reviews (same rules as backend/app/reviews.py) ----------
+const GOOD_TAGS = ["on_time", "professional", "quality", "clean", "explained"];
+const BAD_TAGS = ["late", "unprofessional", "poor_quality", "messy", "unclear"];
+const TAG_LABELS = { on_time: "On time", professional: "Professional", quality: "Quality work", clean: "Clean",
+  explained: "Explained everything", late: "Late", unprofessional: "Unprofessional", poor_quality: "Poor quality",
+  messy: "Messy", unclear: "Didn't explain" };
+const scrub = (text) => text.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[removed]").replace(/(https?:\/\/|www\.)\S+/gi, "[removed]")
+  .replace(/\+?\d[\d\s().-]{6,}\d/g, "[removed]");
+const allReviews = () => db.jobs.filter((j) => j.review).map((j) => ({ ...j.review, job: j }));
+function techStats(techId) {
+  const rs = allReviews().filter((r) => r.technician_id === techId);
+  return rs.length ? { average: Math.round((rs.reduce((a, r) => a + r.stars, 0) / rs.length) * 10) / 10, count: rs.length } : null;
+}
+const publicReviews = (techId) => allReviews().filter((r) => r.technician_id === techId && !r.hidden)
+  .sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, 3).map((r) => ({ stars: r.stars, tags: r.tags, comment: scrub(r.comment || "") }));
+const reviewCustomer = (j) => ({ can_rate: j.status === "done" && !j.review && !!j.technician_name,
+  submitted: j.review ? { stars: j.review.stars, tags: j.review.tags, comment: j.review.comment } : null, tags: { good: GOOD_TAGS, bad: BAD_TAGS } });
+const reviewStaff = (r) => r && ({ id: r.id, stars: r.stars, tags: r.tags, comment: r.comment, hidden: !!r.hidden, low: r.stars <= 2,
+  created_at: r.created_at, technician_id: r.technician_id, technician_name: r.technician_name,
+  followed_up_at: r.followed_up_at ?? null, followed_up_by: r.followed_up_by ?? null, follow_up_note: r.follow_up_note ?? "" });
+const reviewRow = (r) => ({ ...reviewStaff(r), job: { id: r.job.id, code: r.job.code, customer_name: r.job.customer_name, customer_phone: r.job.customer_phone, trade: r.job.trade } });
+function reputation(techId) {
+  // Same rule as the server: only ratings at least a week old, and only once there are 3 or more.
+  const cutoff = new Date(Date.now() - 7 * 86400000).toISOString();
+  const rs = allReviews().filter((r) => r.technician_id === techId && r.created_at <= cutoff);
+  const ready = rs.length >= 3;
+  const tagCounts = {};
+  if (ready) rs.forEach((r) => r.tags.forEach((t) => { tagCounts[t] = (tagCounts[t] || 0) + 1; }));
+  const comments = ready ? rs.filter((r) => (r.comment || "").trim()).sort((a, b) => (a.id * 7919) % 101 - (b.id * 7919) % 101)
+    .map((r) => ({ stars: r.stars, comment: scrub(r.comment) })) : [];
+  return { rating: ready ? { average: Math.round((rs.reduce((a, r) => a + r.stars, 0) / rs.length) * 10) / 10, count: rs.length } : null,
+    jobs_completed: db.jobs.filter((x) => x.technician_id === techId && x.status === "done").length,
+    tag_counts: tagCounts, comments, min_reviews: 3, delay_days: 7 };
+}
+
+// ---------- Leakage signals (same rules as backend/app/signals.py) ----------
+const QUIET_DAYS = 60;
+function reachedSite(j) {
+  const hits = (j.events || []).filter((e) => e.kind === "status" && (/^Technician: (Arrived|Done)/.test(e.detail) || /→ (Arrived|Done)\b/.test(e.detail.split(".")[0])))
+    .map((e) => e.at);
+  const times = [...hits, j.arrived_at, j.done_at].filter(Boolean).sort();
+  return times[0] || null;
+}
+function signalsOverview() {
+  const now = Date.now();
+  const reviewed = db.signalReviews || [];
+  const rev = (kind, key) => { const r = reviewed.find((x) => x.kind === kind && x.key === key); return r ? { by: r.by, at: r.at, note: r.note } : null; };
+  const byPhone = {};
+  db.jobs.forEach((j) => { (byPhone[j.customer_phone] = byPhone[j.customer_phone] || []).push(j); });
+  const quiet = [];
+  Object.entries(byPhone).forEach(([phone, js]) => {
+    const latest = js.reduce((a, b) => (a.created_at > b.created_at ? a : b));
+    const days = Math.floor((now - new Date(latest.created_at).getTime()) / 86400000);
+    if (days < QUIET_DAYS) return;
+    const done = js.filter((j) => j.status === "done" && j.technician_name);
+    if (!done.length) return;
+    const last = done.reduce((a, b) => ((a.done_at || a.created_at) > (b.done_at || b.created_at) ? a : b));
+    const together = done.filter((j) => j.technician_id === last.technician_id && j.technician_name === last.technician_name);
+    if (together.length < 2) return;
+    const key = `${phone}:${last.technician_id || last.technician_name}:${last.id}`;
+    quiet.push({ key, customer_name: last.customer_name, customer_phone: phone, technician_id: last.technician_id, technician_name: last.technician_name,
+      jobs_together: together.length, jobs: together.map((j) => j.code), last_job_code: last.code, last_job_at: last.done_at || last.created_at,
+      days_quiet: days, reviewed: rev("repeat_quiet", key) });
+  });
+  const cancelled = db.jobs.filter((j) => j.status === "cancelled" && reachedSite(j)).map((j) => {
+    const reached = reachedSite(j);
+    const by = [...(j.events || [])].reverse().find((e) => e.kind === "status" && /Cancelled/.test(e.detail));
+    return { key: String(j.id), job_id: j.id, code: j.code, customer_name: j.customer_name, customer_phone: j.customer_phone,
+      technician_name: j.technician_name, arrived_at: reached, was_marked_done: (j.events || []).some((e) => e.kind === "status" && /Done/.test(e.detail)),
+      cancelled_at: j.cancelled_at, minutes_on_site: j.cancelled_at ? Math.max(0, Math.floor((new Date(j.cancelled_at) - new Date(reached)) / 60000)) : null,
+      reason: j.cancel_reason, cancelled_by: by?.actor ?? null, reviewed: rev("cancelled_after_arrival", String(j.id)) };
+  });
+  const open = [...quiet, ...cancelled].filter((r) => !r.reviewed).length;
+  return { repeat_quiet: quiet, cancelled_after_arrival: cancelled, open, quiet_days: QUIET_DAYS, min_jobs: 2 };
+}
+function requireOwner() {
+  const u = requireSession();
+  if (u.role !== "owner") fail(403, "Only the owner account can do this.");
+  return u;
+}
+
+// ---------- Favorite technician (same rules as backend/app/routers/public.py) ----------
+function favoriteView(j) {
+  const fav = (db.favorites || []).find((f) => f.customer_phone === j.customer_phone);
+  const t = techById(j.technician_id);
+  let outcome = null;
+  if (j.favorite_name) {
+    if (j.status === "new") outcome = "waiting";
+    else if (j.technician_id && j.technician_id === j.favorite_technician_id) outcome = "assigned";
+    else if (j.technician_name) outcome = "other";
+  }
+  return { requested: j.favorite_name ? j.favorite_name.split(" ")[0] : null, outcome,
+    can_save: j.status === "done" && !!(t && t.active), is_favorite: !!(fav && t && fav.technician_id === t.id) };
+}
+const favoriteCount = (techId) => (db.favorites || []).filter((f) => f.technician_id === techId).length;
+
+// ---------- Technician card on the tracking page (same as backend/app/routers/public.py) ----------
+function techCard(j, t) {
+  if (j.status === "new") return null;
+  const first = (name) => (name || "").split(" ")[0];
+  if (!t) return j.technician_name ? { name: first(j.technician_name), photo_url: null, trade: j.trade, license_verified: null,
+    jobs_completed: null, rating: null, reviews: [], area: areaOf(j.zip_code) } : null;
+  return {
+    name: first(t.name), photo_url: t.photo_url, trade: j.trade,
+    license_verified: LICENSED_TRADES.includes(j.trade) ? check(t, j.trade).ok : null,
+    jobs_completed: db.jobs.filter((x) => x.technician_id === t.id && x.status === "done").length,
+    rating: techStats(t.id), reviews: publicReviews(t.id), area: areaOf(j.zip_code),
+  };
+}
+
 // ---------- Payments (same rules as backend/app/billing.py; PayPal itself is simulated in the demo) ----------
 const PRICES = { "ac-repair": 30000, electrical: 20000, plumbing: 35000, "water-damage": 250000, mold: 240000 };
 const amountDue = (j) => j.amount_cents ?? PRICES[j.service_code] ?? null;
 const money = (c) => (c / 100).toFixed(2);
+// Same rules as backend/app/billing.py: one payment for service + tip, or the tip on its own afterwards.
+const COUNTED = ["completed", "pending"];
+const servicePaid = (j) => (j.payments || []).find((p) => ["service", "service_tip"].includes(p.kind || "service") && COUNTED.includes(p.status));
+const tipPaid = (j) => (j.payments || []).filter((p) => COUNTED.includes(p.status)).reduce((a, p) => a + (p.tip_cents || 0), 0);
+const tipDue = (j) => Math.max(0, (j.tip_cents || 0) - tipPaid(j));
+function nextCharge(j) {
+  const tip = tipDue(j);
+  if (!servicePaid(j)) {
+    const service = amountDue(j);
+    return service ? { kind: tip ? "service_tip" : "service", service, tip, total: service + tip } : null;
+  }
+  return tip ? { kind: "tip", service: 0, tip, total: tip } : null;
+}
 function payStatus(j) {
-  const ps = j.payments || [];
+  const ps = (j.payments || []).filter((p) => ["service", "service_tip"].includes(p.kind || "service"));
   if (ps.some((p) => p.status === "completed")) return "paid";
   if (ps.some((p) => p.status === "refunded")) return "refunded";
   return amountDue(j) ? "unpaid" : "no_price";
 }
 function payView(j) {
-  const paid = (j.payments || []).find((p) => p.status === "completed");
-  const st = payStatus(j);
-  return { amount_cents: paid ? paid.amount_cents : amountDue(j), currency: "USD", status: st, paid_at: paid?.completed_at ?? null,
-    can_pay: j.status === "done" && (st === "unpaid" || st === "refunded") && !!amountDue(j) };
+  const paid = servicePaid(j);
+  const due = j.status === "done" ? nextCharge(j) : null;
+  return { amount_cents: paid ? paid.amount_cents - (paid.tip_cents || 0) : amountDue(j), currency: "USD", status: payStatus(j),
+    paid_at: paid?.completed_at ?? null, tip_cents: j.tip_cents || 0, tip_paid_cents: tipPaid(j),
+    paid_total_cents: (j.payments || []).filter((p) => COUNTED.includes(p.status)).reduce((a, p) => a + p.amount_cents, 0),
+    due, can_pay: !!due };
 }
 const payStaff = (j) => ({ ...payView(j), amount_source: j.amount_cents != null ? "job" : "service",
   service_price_cents: PRICES[j.service_code] ?? null, attempts: clone(j.payments || []) });
+function tipsFor(techId, withPayouts = false) {
+  const jobs = db.jobs.filter((j) => j.technician_id === techId).flatMap((j) => (j.payments || [])
+    .filter((p) => p.status === "completed" && p.tip_cents > 0).map((p) => ({ code: j.code, tip_cents: p.tip_cents, paid_at: p.completed_at })));
+  const earned = jobs.reduce((a, x) => a + x.tip_cents, 0);
+  const payouts = (db.tipPayouts || []).filter((x) => x.technician_id === techId);
+  const paidOut = payouts.reduce((a, x) => a + x.amount_cents, 0);
+  return { earned_cents: earned, paid_out_cents: paidOut, owed_cents: Math.max(0, earned - paidOut), jobs,
+    ...(withPayouts ? { payouts: clone(payouts).reverse() } : {}) };
+}
 const activeCount = (techId) => db.jobs.filter((j) => j.technician_id === techId && ACTIVE.includes(j.status)).length;
 const trackingUrl = (j) => `${PUBLIC_BASE}/track/${j.tracking_token}`;
 const techUrl = (token) => `${STAFF_BASE}/t/${token}`;
@@ -420,7 +573,7 @@ const cardOut = (c) => {
 const techOut = (t) => ({
   ...techSummary(t), active: t.active, licenses: t.licenses.map(licenseOut),
   company_licenses: companiesOf(t).map((c) => companyOut(c)), cards: (t.cards || []).map(cardOut),
-  link: techUrl(t.access_token), active_jobs: activeCount(t.id),
+  link: techUrl(t.access_token), active_jobs: activeCount(t.id), favorites: favoriteCount(t.id),
 });
 
 function jobOut(j) {
@@ -436,8 +589,8 @@ function manualLinks(j) {
   const name = firstName(j.customer_name);
   const trade = tradeLabel(j.trade, lang);
   const customer = lang === "es"
-    ? `${CONFIG.company_name}: Hola ${name}, ${tech.name} (${trade}) fue asignado a su solicitud ${j.code}. Vea el estado aquí: ${trackingUrl(j)} Gracias por confiar en nosotros.`
-    : `${CONFIG.company_name}: Hi ${name}, ${tech.name} (${trade}) has been assigned to your request ${j.code}. Follow the status here: ${trackingUrl(j)} Thank you for choosing us.`;
+    ? `${CONFIG.company_name}: Hola ${name}, ${tech.name.split(" ")[0]} (${trade}) fue asignado a su solicitud ${j.code}. Vea el estado aquí: ${trackingUrl(j)} Gracias por confiar en nosotros.`
+    : `${CONFIG.company_name}: Hi ${name}, ${tech.name.split(" ")[0]} (${trade}) has been assigned to your request ${j.code}. Follow the status here: ${trackingUrl(j)} Thank you for choosing us.`;
   const techText = `New job ${j.code}: ${serviceOf(j.service_code).name_en} at ${j.address}. Open your jobs: ${techUrl(tech.access_token)} Drive safe.`;
   return [
     { target: "customer", label: "Send tracking link to customer", to: j.customer_phone, text: customer, link: waLink(j.customer_phone, customer) },
@@ -446,11 +599,14 @@ function manualLinks(j) {
 }
 
 function detail(j) {
-  const candidates = db.technicians.filter((t) => t.active).map((t) => ({ ...techSummary(t), active_jobs: activeCount(t.id), ...check(t, j.trade) }));
-  candidates.sort((a, b) => (a.hard_block - b.hard_block) || (a.needs_confirm - b.needs_confirm) || (a.active_jobs - b.active_jobs) || a.name.localeCompare(b.name));
+  const candidates = db.technicians.filter((t) => t.active).map((t) => ({ ...techSummary(t), active_jobs: activeCount(t.id), ...check(t, j.trade),
+    favorite: t.id === j.favorite_technician_id }));
+  candidates.sort((a, b) => (a.hard_block - b.hard_block) || (a.needs_confirm - b.needs_confirm) || (b.favorite - a.favorite)
+    || (a.active_jobs - b.active_jobs) || a.name.localeCompare(b.name));
   const live = liveFor(j);
   return { ...jobOut(j), events: clone(j.events), candidates, whatsapp: manualLinks(j), whatsapp_mode: "manual",
-    live: live ? { ...live.location, destination: live.destination, eta: live.eta } : null, payment: payStaff(j) };
+    live: live ? { ...live.location, destination: live.destination, eta: live.eta } : null, payment: payStaff(j),
+    review: reviewStaff(j.review), favorite: j.favorite_name ? { name: j.favorite_name, technician_id: j.favorite_technician_id } : null };
 }
 
 function ownerWithPassword(password) {
@@ -499,6 +655,15 @@ function createJob(data, source, actor) {
   setAddress(j, data.street, data.unit, data.zip_code, source === "web");
   log(j, actor, "created", `Request received (${source === "web" ? "web form" : "phone"}).`);
   db.jobs.push(j);
+  if (data.favorite_first) {
+    const fav = (db.favorites || []).find((f) => f.customer_phone === j.customer_phone);
+    const ft = fav && techById(fav.technician_id);
+    if (ft) {
+      j.favorite_technician_id = ft.id;
+      j.favorite_name = ft.name;
+      log(j, actor, "note", `The customer asked for their favorite technician, ${ft.name}, first.`);
+    }
+  }
   return j;
 }
 
@@ -544,7 +709,7 @@ const run = async (fn) => {
 
 export const demoApi = {
   getConfig: () => run(() => CONFIG),
-  getServices: () => run(() => SERVICES),
+  getServices: () => run(() => SERVICES.map((sv) => ({ ...sv, price_cents: PRICES[sv.code] ?? null }))),
   checkAddress: (street, zipRaw) => run(() => {
     const zip = cleanZip(zipRaw);
     if (!zip) return { zip_valid: false, in_area: false, verified: null, suggestion: null };
@@ -567,21 +732,122 @@ export const demoApi = {
     return {
       code: j.code, status: j.status, language: j.language, service: serviceOf(j.service_code), trade: j.trade,
       customer_first_name: firstName(j.customer_name),
-      technician: t ? { name: t.name, trades: t.trades, photo_url: t.photo_url } : null,
+      technician: techCard(j, t),
       created_at: j.created_at, assigned_at: j.assigned_at, en_route_at: j.en_route_at, arrived_at: j.arrived_at, done_at: j.done_at, cancelled_at: j.cancelled_at,
       company_phone: CONFIG.company_phone, company_name: CONFIG.company_name,
       location: liveFor(j)?.location ?? null, destination: liveFor(j)?.destination ?? null, eta: liveFor(j)?.eta ?? null,
       payment: payView(j),
+      review: reviewCustomer(j),
+      favorite: favoriteView(j),
     };
+  }),
+  getSignals: () => run(() => { requireOwner(); return signalsOverview(); }),
+  signalCount: () => run(() => { requireOwner(); return { open: signalsOverview().open }; }),
+  reviewSignal: (kind, key, note) => run(() => {
+    const u = requireOwner();
+    const ov = signalsOverview();
+    if (!(ov[kind] || []).some((r) => r.key === key)) fail(404, "That signal isn't open any more.");
+    db.signalReviews = db.signalReviews || [];
+    if (!db.signalReviews.some((r) => r.kind === kind && r.key === key)) db.signalReviews.push({ kind, key, note: (note || "").trim(), by: u.name, at: now() });
+    return signalsOverview();
+  }),
+  saveFavorite: (token) => run(() => {
+    const j = db.jobs.find((x) => x.tracking_token === token);
+    if (!j) fail(404, "We couldn't find this request.");
+    const t = techById(j.technician_id);
+    if (j.status !== "done" || !t || !t.active) fail(409, "You can save a technician as your favorite once your job is done.");
+    db.favorites = (db.favorites || []).filter((f) => f.customer_phone !== j.customer_phone);
+    db.favorites.push({ customer_phone: j.customer_phone, technician_id: t.id, job_id: j.id });
+    log(j, "Customer", "note", `The customer saved ${t.name} as their favorite technician.`);
+    return favoriteView(j);
+  }),
+  removeFavorite: (token) => run(() => {
+    const j = db.jobs.find((x) => x.tracking_token === token);
+    if (!j) fail(404, "We couldn't find this request.");
+    if ((db.favorites || []).some((f) => f.customer_phone === j.customer_phone)) {
+      db.favorites = db.favorites.filter((f) => f.customer_phone !== j.customer_phone);
+      log(j, "Customer", "note", "The customer removed their favorite technician.");
+    }
+    return favoriteView(j);
+  }),
+  favoriteLookup: (phone) => run(() => {
+    requireSession();
+    let number;
+    try { number = normalizePhone(phone); } catch { return { favorite: null }; }
+    const f = (db.favorites || []).find((x) => x.customer_phone === number);
+    const t = f && techById(f.technician_id);
+    return { favorite: t ? { id: t.id, name: t.name, active: t.active } : null };
+  }),
+  rateJob: (token, data) => run(() => {
+    const j = db.jobs.find((x) => x.tracking_token === token);
+    if (!j) fail(404, "We couldn't find this request.");
+    if (j.status !== "done") fail(409, "You can rate the service once the job is done.");
+    if (j.review) fail(409, "You already rated this job. Thank you!");
+    if (!(data.stars >= 1 && data.stars <= 5)) fail(422, "Choose 1 to 5 stars.");
+    const tags = [...new Set(data.tags || [])];
+    if (tags.some((t) => !GOOD_TAGS.includes(t) && !BAD_TAGS.includes(t))) fail(422, "Unknown tag.");
+    if ((data.comment || "").length > 500) fail(422, "Keep the comment under 500 characters.");
+    const tipCents = Number(data.tip_cents || 0);
+    if (tipCents && !(tipCents >= 100 && tipCents <= 50000)) fail(422, "A tip is between $1 and $500.");
+    db.seq.review = (db.seq.review || 0) + 1;
+    j.review = { id: db.seq.review, technician_id: j.technician_id, technician_name: j.technician_name, stars: data.stars, tags,
+      comment: (data.comment || "").trim(), hidden: false, created_at: now() };
+    let text = `Customer rated ${data.stars} star${data.stars > 1 ? "s" : ""}`;
+    if (tags.length) text += ` (${tags.map((t) => TAG_LABELS[t]).join(", ")})`;
+    if (j.review.comment) text += `: "${j.review.comment.slice(0, 200)}"`;
+    log(j, "Customer", "review", `${text}.`);
+    if (tipCents) {
+      j.tip_cents = tipCents;
+      log(j, "Customer", "note", `Added a $${money(tipCents)} tip for ${j.technician_name.split(" ")[0]} (100% to the technician), to be paid by PayPal.`);
+    }
+    return reviewCustomer(j);
+  }),
+  listReviews: (show = "all") => run(() => {
+    requireSession();
+    let rs = allReviews().sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+    if (show === "call") rs = rs.filter((r) => r.stars <= 2 && !r.followed_up_at);
+    if (show === "low") rs = rs.filter((r) => r.stars <= 2);
+    return { reviews: rs.map(reviewRow), needs_call: allReviews().filter((r) => r.stars <= 2 && !r.followed_up_at).length, tag_labels: TAG_LABELS };
+  }),
+  reviewsAttention: () => run(() => { requireSession(); return { needs_call: allReviews().filter((r) => r.stars <= 2 && !r.followed_up_at).length }; }),
+  reviewsSummary: () => run(() => {
+    requireSession();
+    const by = {};
+    allReviews().forEach((r) => {
+      const k = r.technician_id ?? `name:${r.technician_name}`;
+      const t = (by[k] = by[k] || { technician_id: r.technician_id, name: r.technician_name, stars: [], tags: {} });
+      t.stars.push(r.stars);
+      r.tags.forEach((tag) => { t.tags[tag] = (t.tags[tag] || 0) + 1; });
+    });
+    const rows = Object.values(by).map((t) => ({ technician_id: t.technician_id, name: t.name, count: t.stars.length,
+      average: Math.round((t.stars.reduce((a, b) => a + b, 0) / t.stars.length) * 10) / 10, low: t.stars.filter((x) => x <= 2).length, tags: t.tags }));
+    rows.sort((a, b) => a.average - b.average || b.count - a.count);
+    return { technicians: rows, tag_labels: TAG_LABELS };
+  }),
+  followUpReview: (id, note) => run(() => {
+    const u = requireSession();
+    const r = allReviews().find((x) => x.id === Number(id));
+    if (!r) fail(404, "Review not found.");
+    Object.assign(r.job.review, { followed_up_at: now(), followed_up_by: u.name, follow_up_note: (note || "").trim() });
+    log(r.job, u.name, "note", `Called the customer about their rating.${note ? ` ${note.trim()}` : ""}`);
+    return reviewRow({ ...r.job.review, job: r.job });
+  }),
+  setReviewHidden: (id, hidden) => run(() => {
+    const u = requireSession();
+    if (u.role !== "owner") fail(403, "Only the owner account can do this.");
+    const r = allReviews().find((x) => x.id === Number(id));
+    if (!r) fail(404, "Review not found.");
+    r.job.review.hidden = !!hidden;
+    return reviewRow({ ...r.job.review, job: r.job });
   }),
   payOrder: (token) => run(() => {
     const j = db.jobs.find((x) => x.tracking_token === token);
     if (!j) fail(404, "We couldn't find this request.");
     if (j.status !== "done") fail(409, "You can pay once the job is done.");
-    if (payStatus(j) === "paid") fail(409, "This job has already been paid.");
-    if (!amountDue(j)) fail(409, "There's no price for this job yet. Please call us.");
+    const charge = nextCharge(j);
+    if (!charge) fail(409, payStatus(j) === "paid" ? "This job has already been paid." : "There's no price for this job yet. Please call us.");
     const order = { order_id: `DEMO-${newToken().slice(0, 10).toUpperCase()}`, capture_id: null, status: "created", mode: "sandbox",
-      amount_cents: amountDue(j), payer_email: null, created_at: now(), completed_at: null };
+      kind: charge.kind, amount_cents: charge.total, tip_cents: charge.tip, payer_email: null, created_at: now(), completed_at: null };
     (j.payments = j.payments || []).push(order);
     return { order_id: order.order_id };
   }),
@@ -591,9 +857,25 @@ export const demoApi = {
     if (!p) fail(404, "We couldn't find this payment.");
     if (p.status !== "completed") {
       Object.assign(p, { status: "completed", capture_id: `DEMO-CAP-${p.order_id.slice(5)}`, payer_email: "demo-buyer@example.com", completed_at: now() });
-      log(j, "Customer (PayPal)", "payment", `Paid $${money(p.amount_cents)} by PayPal (transaction ${p.capture_id}).`);
+      const first = (j.technician_name || "the technician").split(" ")[0];
+      const what = p.kind === "tip" ? `Tip of $${money(p.amount_cents)} for ${first}`
+        : p.tip_cents ? `$${money(p.amount_cents)} (service $${money(p.amount_cents - p.tip_cents)} + tip $${money(p.tip_cents)} for ${first})` : `$${money(p.amount_cents)}`;
+      log(j, "Customer (PayPal)", "payment", `Paid ${what} by PayPal (transaction ${p.capture_id}).`);
     }
     return payView(j);
+  }),
+  technicianTips: (id) => run(() => { requireSession(); getTech(id); return tipsFor(Number(id), true); }),
+  recordTipPayout: (id, amountUsd, note) => run(() => {
+    const u = requireSession();
+    if (u.role !== "owner") fail(403, "Only the owner account can do this.");
+    const t = getTech(id);
+    const cents = Math.round(parseFloat(amountUsd) * 100);
+    if (!(cents > 0)) fail(422, "Enter an amount greater than $0.");
+    const owed = tipsFor(t.id).owed_cents;
+    if (cents > owed) fail(409, `Only $${money(owed)} in tips is owed to ${t.name}.`);
+    (db.tipPayouts = db.tipPayouts || []).push({ technician_id: t.id, amount_cents: cents, note: (note || "").trim(), paid_at: now(), recorded_by: u.name });
+    audit(u, "tip_payout", t, `Paid out $${money(cents)} in tips${note ? ` (${note.trim()})` : ""}.`);
+    return tipsFor(t.id, true);
   }),
   setJobAmount: (id, amountUsd) => run(() => {
     const u = requireSession();
@@ -836,6 +1118,7 @@ export const demoApi = {
     const u = ownerWithPassword(password);
     const j = getJob(id);
     if (j.status !== "cancelled") fail(409, "Only cancelled jobs can be deleted.");
+    if (j.review) fail(409, "This job has a customer rating, so it's kept with the technician's record. It stays in Closed.");
     if ((j.payments || []).length) fail(409, "This job has payment records, so it's kept for the books. It stays in Closed.");
     db.audit = db.audit || [];
     db.audit.push({ at: now(), actor: u.name, action: "job_deleted", technician_id: null, detail: `Deleted cancelled job ${j.code} (${j.customer_name}, ${j.address}).` });
@@ -995,7 +1278,7 @@ export const demoApi = {
       .filter((j) => j.technician_id === t.id && (ACTIVE.includes(j.status) || (j.status === "done" && new Date(j.done_at).getTime() >= since)))
       .sort((a, b) => (a.assigned_at > b.assigned_at ? 1 : -1))
       .map(techJob);
-    return { technician: { name: t.name, photo_url: t.photo_url, trades: t.trades, available: t.available !== false, areas: t.areas || [] },
+    return { reputation: reputation(t.id), tips: tipsFor(t.id), favorites: favoriteCount(t.id), technician: { name: t.name, photo_url: t.photo_url, trades: t.trades, available: t.available !== false, areas: t.areas || [] },
       company_phone: CONFIG.company_phone, jobs };
   }),
   setTechJobStatus: (token, jobId, status) => run(() => {

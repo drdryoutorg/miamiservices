@@ -23,7 +23,7 @@ from ..routers.public import create_job, set_address
 from ..schemas import (
     PushEndpointIn, PushSubIn,
     AssignIn, JobUpdateIn, LicenseIn, NoteIn, StaffJobIn, StatusIn,
-    AmountIn, AvailabilityIn, DispatchSettingsIn, CardIn, CompanyLicenseIn, CoverageIn, PasswordIn, TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
+    AmountIn, FollowUpIn, SignalReviewIn, TipPayoutIn, VisibilityIn, AvailabilityIn, DispatchSettingsIn, CardIn, CompanyLicenseIn, CoverageIn, PasswordIn, TechnicianIn, TechnicianUpdateIn, VerifyIn, WhatsappLogIn,
 )
 from .. import dispatch
 from ..security import confirm_password, current_owner, current_user
@@ -247,6 +247,8 @@ def delete_job(job_id: int, data: PasswordIn, request: Request,
         raise HTTPException(status_code=409, detail="Only cancelled jobs can be deleted.")
     if job.payments:
         raise HTTPException(status_code=409, detail="This job has payment records, so it's kept for the books. It stays in Closed.")
+    if job.review is not None:
+        raise HTTPException(status_code=409, detail="This job has a customer rating, so it's kept with the technician's record. It stays in Closed.")
     db.add(AuditLog(actor=user.name, action="job_deleted", technician_id=None,
                     detail=f"Deleted cancelled job {job.code} ({job.customer_name}, {job.address})."))
     db.delete(job)
@@ -307,8 +309,9 @@ def list_technicians(user: User = Depends(current_user), db: Session = Depends(g
     techs = db.scalars(select(Technician).order_by(Technician.active.desc(), Technician.name)).all()
     states = dbpr.states_for(db, [lic.number for t in techs for lic in t.licenses]
                              + [cl.number for t in techs for cl in t.company_licenses])
+    favs = favorite_counts(db)
     return {
-        "technicians": [tech_out(t, counts.get(t.id, 0), states) for t in techs],
+        "technicians": [tech_out(t, counts.get(t.id, 0), states, favs.get(t.id, 0)) for t in techs],
         "license_types": LICENSE_TYPES,
         "dbpr_url": DBPR_LOOKUP_URL,
         "dbpr": dbpr.status(db),
@@ -342,10 +345,16 @@ def get_tech(db: Session, tech_id: int) -> Technician:
     return tech
 
 
+def favorite_counts(db: Session) -> dict[int, int]:
+    from sqlalchemy import func
+    from ..models import Favorite
+    return dict(db.execute(select(Favorite.technician_id, func.count()).group_by(Favorite.technician_id)).all())
+
+
 def tech_response(db: Session, tech: Technician) -> dict:
     db.refresh(tech)
     states = dbpr.states_for(db, [lic.number for lic in tech.licenses] + [cl.number for cl in tech.company_licenses])
-    return tech_out(tech, active_counts(db).get(tech.id, 0), states)
+    return tech_out(tech, active_counts(db).get(tech.id, 0), states, favorite_counts(db).get(tech.id, 0))
 
 
 @router.post("/technicians", status_code=201)
@@ -811,3 +820,165 @@ def set_amount(job_id: int, data: AmountIn, user: User = Depends(current_user), 
         log(job, user.name, "note", f"Amount changed from {fmt(before)} to {fmt(after)}{why}.")
     db.commit()
     return detail(db, job)
+
+
+
+# ---------- Reviews (admin) ----------
+
+def _review_row(r) -> dict:
+    from .. import reviews
+    job = r.job if hasattr(r, "job") else None
+    return {**reviews.staff_view(r), "job": {"id": job.id, "code": job.code, "customer_name": job.customer_name,
+                                               "customer_phone": job.customer_phone, "trade": job.trade} if job else None}
+
+
+@router.get("/reviews")
+def list_reviews(show: str = "all", technician_id: int | None = None,
+                 user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Every rating with its job, customer and technician. show=call: 1-2 stars not yet followed up."""
+    from .. import reviews
+    from ..models import Review
+    stmt = select(Review).order_by(Review.created_at.desc())
+    if show == "call":
+        stmt = stmt.where(Review.stars <= reviews.LOW_STARS, Review.followed_up_at.is_(None))
+    elif show == "low":
+        stmt = stmt.where(Review.stars <= reviews.LOW_STARS)
+    if technician_id:
+        stmt = stmt.where(Review.technician_id == technician_id)
+    rows = db.scalars(stmt.limit(300)).all()
+    jobs = {j.id: j for j in db.scalars(select(Job).where(Job.id.in_([r.job_id for r in rows])))} if rows else {}
+    out = []
+    for r in rows:
+        r.job = jobs.get(r.job_id)
+        out.append(_review_row(r))
+    return {"reviews": out, "needs_call": reviews.needs_call(db), "tag_labels": reviews.TAG_LABELS}
+
+
+@router.get("/reviews/summary")
+def reviews_summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Per technician: average, count, low ratings and how often each tag comes up (patterns, not single ratings)."""
+    from .. import reviews
+    from ..models import Review
+    by_tech: dict = {}
+    for r in db.scalars(select(Review)).all():
+        key = r.technician_id or f"name:{r.technician_name}"
+        t = by_tech.setdefault(key, {"technician_id": r.technician_id, "name": r.technician_name, "stars": [], "tags": {}})
+        t["stars"].append(r.stars)
+        for tag in r.tags or []:
+            t["tags"][tag] = t["tags"].get(tag, 0) + 1
+    rows = [{"technician_id": t["technician_id"], "name": t["name"], "count": len(t["stars"]),
+             "average": round(sum(t["stars"]) / len(t["stars"]), 1),
+             "low": sum(1 for s in t["stars"] if s <= reviews.LOW_STARS), "tags": t["tags"]} for t in by_tech.values()]
+    rows.sort(key=lambda r: (r["average"], -r["count"]))
+    return {"technicians": rows, "tag_labels": reviews.TAG_LABELS}
+
+
+@router.get("/reviews/attention")
+def reviews_attention(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from .. import reviews
+    return {"needs_call": reviews.needs_call(db)}
+
+
+@router.post("/reviews/{review_id}/follow-up")
+def follow_up_review(review_id: int, data: FollowUpIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A dispatcher called the customer about a low rating."""
+    from ..models import Review
+    r = db.get(Review, review_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Review not found.")
+    r.followed_up_at, r.followed_up_by, r.follow_up_note = utcnow(), user.name, data.note.strip()
+    job = db.get(Job, r.job_id)
+    log(job, user.name, "note", "Called the customer about their rating." + (f" {r.follow_up_note}" if r.follow_up_note else ""))
+    db.commit()
+    r.job = job
+    return _review_row(r)
+
+
+@router.post("/reviews/{review_id}/visibility")
+def review_visibility(review_id: int, data: VisibilityIn, user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    """Owner only: keep a review off the public card (its stars still count)."""
+    from ..models import Review
+    r = db.get(Review, review_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Review not found.")
+    if r.hidden != data.hidden:
+        r.hidden = data.hidden
+        db.add(AuditLog(actor=user.name, action="review_visibility", technician_id=r.technician_id,
+                        detail=("Hid" if data.hidden else "Showed") + f" a {r.stars}-star review on the public card."))
+        db.commit()
+    r.job = db.get(Job, r.job_id)
+    return _review_row(r)
+
+
+
+# ---------- Tips (100% to the technician): earned, paid out, owed ----------
+
+@router.get("/technicians/{tech_id}/tips")
+def technician_tips(tech_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from .. import billing
+    get_tech(db, tech_id)
+    return billing.tips_for(db, tech_id, with_payouts=True)
+
+
+@router.post("/technicians/{tech_id}/tip-payouts", status_code=201)
+def record_tip_payout(tech_id: int, data: TipPayoutIn, user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    """Owner only: record money handed to the technician from their tips (never more than they're owed)."""
+    from .. import billing, payments
+    from ..models import TipPayout
+    tech = get_tech(db, tech_id)
+    cents = int(data.amount_usd * 100)
+    owed = billing.tips_for(db, tech_id)["owed_cents"]
+    if cents > owed:
+        raise HTTPException(status_code=409, detail=f"Only ${payments.money(owed)} in tips is owed to {tech.name}.")
+    db.add(TipPayout(technician_id=tech.id, technician_name=tech.name, amount_cents=cents, note=data.note.strip(), recorded_by=user.name))
+    audit(db, user, "tip_payout", tech, f"Paid out ${payments.money(cents)} in tips" + (f" ({data.note.strip()})." if data.note.strip() else "."))
+    db.commit()
+    return billing.tips_for(db, tech_id, with_payouts=True)
+
+
+
+@router.get("/favorites/lookup")
+def favorite_lookup(phone: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """For phone jobs: does this caller have a favorite technician? (Name only, for the dispatcher.)"""
+    from ..models import Favorite
+    from ..utils import normalize_phone
+    try:
+        number = normalize_phone(phone)
+    except HTTPException:
+        return {"favorite": None}
+    fav = db.scalar(select(Favorite).where(Favorite.customer_phone == number))
+    tech = db.get(Technician, fav.technician_id) if fav else None
+    return {"favorite": {"id": tech.id, "name": tech.name, "active": tech.active} if tech else None}
+
+
+
+# ---------- Leakage signals (owner only) ----------
+
+@router.get("/signals")
+def leakage_signals(user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    from .. import signals
+    return signals.overview(db)
+
+
+@router.get("/signals/count")
+def leakage_signal_count(user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    from .. import signals
+    return {"open": signals.overview(db)["open"]}
+
+
+@router.post("/signals/review")
+def review_signal(data: SignalReviewIn, user: User = Depends(current_owner), db: Session = Depends(get_db)):
+    """The owner looked into a signal. It stays quiet unless something new happens."""
+    from .. import signals
+    from ..models import SignalReview
+    rows = signals.overview(db)[data.kind]
+    if not any(r["key"] == data.key for r in rows):
+        raise HTTPException(status_code=404, detail="That signal isn't open any more.")
+    existing = db.scalar(select(SignalReview).where(SignalReview.kind == data.kind, SignalReview.key == data.key))
+    if not existing:
+        db.add(SignalReview(kind=data.kind, key=data.key, note=data.note.strip(), reviewed_by=user.name))
+        label = "repeat client who went quiet" if data.kind == "repeat_quiet" else "job cancelled after arrival"
+        db.add(AuditLog(actor=user.name, action="signal_reviewed", technician_id=None,
+                        detail=f"Reviewed a leakage signal ({label}, {data.key})." + (f" {data.note.strip()}" if data.note.strip() else "")))
+        db.commit()
+    return signals.overview(db)

@@ -1,10 +1,10 @@
 {
- "ran_at": "2026-11-05T03:16:30.336Z",
+ "ran_at": "2026-11-07T00:28:26.693Z",
  "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification. No Google or PayPal keys: arrival times came from the distance estimate, and paying itself is covered by the backend tests against a stand-in PayPal.",
  "summary": {
-  "pass": 122,
+  "pass": 135,
   "fail": 0,
-  "skip": 1
+  "skip": 3
  },
  "results": [
   {
@@ -350,12 +350,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC3062555 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC9502439 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC8118168"
+   "got": "Saved as EC8284086"
   },
   {
    "id": "LC7",
@@ -370,12 +370,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC9511107 expired on 2026-11-01."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC1913402 expired on 2026-11-03."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC5770948 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC9076486 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -520,7 +520,7 @@
   {
    "id": "HY3",
    "status": "pass",
-   "got": "Refused: CFC9062903 is already on file for Shama Construction. Add the technician to it instead."
+   "got": "Refused: CFC2394925 is already on file for Shama Construction. Add the technician to it instead."
   },
   {
    "id": "HY4",
@@ -535,7 +535,7 @@
   {
    "id": "HY6",
    "status": "pass",
-   "got": "Saved CACA76556"
+   "got": "Saved CACA43719"
   },
   {
    "id": "MO1",
@@ -545,12 +545,12 @@
   {
    "id": "MO2",
    "status": "pass",
-   "got": "Saved MRSR1619 and assigned"
+   "got": "Saved MRSR1090 and assigned"
   },
   {
    "id": "MO3",
    "status": "pass",
-   "got": "Saved as MRSR5371"
+   "got": "Saved as MRSR3481"
   },
   {
    "id": "MO4",
@@ -621,11 +621,86 @@
    "id": "PM4",
    "status": "skip",
    "got": "Paying needs PayPal keys; the backend tests cover it against a stand-in PayPal"
+  },
+  {
+   "id": "TC1",
+   "status": "pass",
+   "got": "Tech, 1 job completed, no phone"
+  },
+  {
+   "id": "RV1",
+   "status": "pass",
+   "got": "Refused: You can rate the service once the job is done."
+  },
+  {
+   "id": "RV2",
+   "status": "pass",
+   "got": "5.0 from 1 review on the card; second rating refused"
+  },
+  {
+   "id": "RV3",
+   "status": "pass",
+   "got": "Flagged, then cleared after the call"
+  },
+  {
+   "id": "RV4",
+   "status": "pass",
+   "got": "Refused: stars: Input should be less than or equal to 5"
+  },
+  {
+   "id": "RV5",
+   "status": "pass",
+   "got": "Contact details removed on the card"
+  },
+  {
+   "id": "TP1",
+   "status": "pass",
+   "got": "Service $2,500.00 + tip $20.00 = $2,520.00 due"
+  },
+  {
+   "id": "TP2",
+   "status": "pass",
+   "got": "Refused: tip_cents: Input should be less than or equal to 50000"
+  },
+  {
+   "id": "TP3",
+   "status": "skip",
+   "got": "Paying needs PayPal keys; the backend tests cover it against a stand-in PayPal"
+  },
+  {
+   "id": "TP4",
+   "status": "skip",
+   "got": "Paying needs PayPal keys; the backend tests cover it against a stand-in PayPal"
+  },
+  {
+   "id": "FV1",
+   "status": "pass",
+   "got": "Assigned to the favorite (Tech FV1-1), not Tech FV1-3"
+  },
+  {
+   "id": "FV2",
+   "status": "pass",
+   "got": "Tech FV2-1 busy, so Tech FV2-4; customer told"
+  },
+  {
+   "id": "FV3",
+   "status": "pass",
+   "got": "Found Tech FV3-1"
+  },
+  {
+   "id": "SG1",
+   "status": "pass",
+   "got": "Flagged, then reviewed"
+  },
+  {
+   "id": "SG2",
+   "status": "pass",
+   "got": "Refused: Only the owner account can do this."
   }
  ],
  "pytest": {
-  "total": 183,
-  "passed": 183,
+  "total": 226,
+  "passed": 226,
   "tests": [
    {
     "file": "test_areas",
@@ -915,6 +990,56 @@
    {
     "file": "test_dispatch",
     "name": "test_unknown_county_refused",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_save_only_after_the_job_is_done",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_favorite_goes_first_even_when_someone_else_would_be_picked",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_busy_favorite_means_another_verified_technician_and_the_client_is_told",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_off_duty_or_unlicensed_favorite_is_skipped",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_someone_elses_phone_gets_no_favorite",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_manual_dispatch_shows_the_favorite_first",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_one_favorite_per_customer_and_it_can_be_removed",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_counts_for_the_technician_and_the_office",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_phone_jobs_can_ask_for_the_favorite",
+    "status": "pass"
+   },
+   {
+    "file": "test_favorites",
+    "name": "test_saving_a_favorite_opens_no_contact_path",
     "status": "pass"
    },
    {
@@ -1358,6 +1483,106 @@
     "status": "pass"
    },
    {
+    "file": "test_reviews",
+    "name": "test_card_appears_by_itself_when_the_job_is_done",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_rating_feeds_the_public_card",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_once_per_job",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_bad_input_refused",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_average_and_count_are_calculated",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_low_rating_alerts_right_away_and_is_followed_up",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_good_ratings_send_no_alert",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_technician_sees_nothing_traceable",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_contact_details_never_reach_the_public_card",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_owner_can_hide_a_review_but_its_stars_still_count",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_summary_shows_patterns",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_rated_jobs_are_kept",
+    "status": "pass"
+   },
+   {
+    "file": "test_reviews",
+    "name": "test_review_survives_deleting_the_technician",
+    "status": "pass"
+   },
+   {
+    "file": "test_signals",
+    "name": "test_repeat_client_who_went_quiet",
+    "status": "pass"
+   },
+   {
+    "file": "test_signals",
+    "name": "test_not_flagged_when_they_keep_using_rescue_or_had_one_job",
+    "status": "pass"
+   },
+   {
+    "file": "test_signals",
+    "name": "test_not_flagged_when_the_last_job_was_another_technician",
+    "status": "pass"
+   },
+   {
+    "file": "test_signals",
+    "name": "test_cancelled_after_the_technician_arrived",
+    "status": "pass"
+   },
+   {
+    "file": "test_signals",
+    "name": "test_done_then_reopened_and_cancelled_is_flagged",
+    "status": "pass"
+   },
+   {
+    "file": "test_signals",
+    "name": "test_review_quiets_a_signal_until_something_new_happens",
+    "status": "pass"
+   },
+   {
+    "file": "test_signals",
+    "name": "test_owner_only",
+    "status": "pass"
+   },
+   {
     "file": "test_strict_inputs",
     "name": "test_non_us_or_fake_phones_refused[+923052544605]",
     "status": "pass"
@@ -1485,6 +1710,71 @@
    {
     "file": "test_strict_inputs",
     "name": "test_test_switch_only_opens_the_fictional_range",
+    "status": "pass"
+   },
+   {
+    "file": "test_tech_card",
+    "name": "test_card_shows_who_is_coming",
+    "status": "pass"
+   },
+   {
+    "file": "test_tech_card",
+    "name": "test_no_personal_contact_anywhere_on_the_client_side",
+    "status": "pass"
+   },
+   {
+    "file": "test_tech_card",
+    "name": "test_customer_whatsapp_uses_first_name_and_no_tech_phone",
+    "status": "pass"
+   },
+   {
+    "file": "test_tech_card",
+    "name": "test_jobs_completed_counts_only_their_finished_jobs",
+    "status": "pass"
+   },
+   {
+    "file": "test_tech_card",
+    "name": "test_license_badge_only_when_it_really_passes",
+    "status": "pass"
+   },
+   {
+    "file": "test_tech_card",
+    "name": "test_no_card_before_assignment",
+    "status": "pass"
+   },
+   {
+    "file": "test_tips",
+    "name": "test_rate_tip_then_pay_once",
+    "status": "pass"
+   },
+   {
+    "file": "test_tips",
+    "name": "test_pay_first_then_tip_separately",
+    "status": "pass"
+   },
+   {
+    "file": "test_tips",
+    "name": "test_no_tip_is_fine",
+    "status": "pass"
+   },
+   {
+    "file": "test_tips",
+    "name": "test_tip_limits",
+    "status": "pass"
+   },
+   {
+    "file": "test_tips",
+    "name": "test_unpaid_tip_is_not_counted",
+    "status": "pass"
+   },
+   {
+    "file": "test_tips",
+    "name": "test_refund_takes_the_tip_back",
+    "status": "pass"
+   },
+   {
+    "file": "test_tips",
+    "name": "test_tip_payouts_owner_only_and_never_more_than_owed",
     "status": "pass"
    },
    {

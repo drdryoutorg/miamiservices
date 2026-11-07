@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -15,8 +15,8 @@ from ..models import ACTIVE_ASSIGNED, Job, Technician, utcnow
 from .. import push
 from .. import location
 from ..ratelimit import limit
-from .. import dispatch
-from ..models import AuditLog
+from .. import billing, dispatch, reviews
+from ..models import AuditLog, Favorite
 from ..schemas import AvailabilityIn, LocationIn, PushEndpointIn, PushSubIn, TechStatusIn
 from ..serializers import iso, photo_url, service_out
 
@@ -64,6 +64,9 @@ def my_jobs(token: str, db: Session = Depends(get_db)):
     return {
         "technician": {"name": tech.name, "photo_url": photo_url(tech), "trades": tech.trades or [],
                        "available": tech.available, "areas": tech.areas or []},
+        "reputation": reviews.for_technician(db, tech.id),
+        "tips": billing.tips_for(db, tech.id),
+        "favorites": db.scalar(select(func.count()).select_from(Favorite).where(Favorite.technician_id == tech.id)) or 0,
         "company_phone": settings.company_phone,
         "jobs": [tech_job(j) for j in jobs],
     }

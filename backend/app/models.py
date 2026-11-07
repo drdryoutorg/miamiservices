@@ -1,7 +1,7 @@
 import secrets
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Table, Text
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Table, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -165,10 +165,75 @@ class Payment(Base):
     amount_cents: Mapped[int] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     status: Mapped[str] = mapped_column(String(20), default="created")  # created | completed | pending | refunded | failed
+    # service (the job's price), service_tip (price + tip in one payment) or tip (a tip paid after the service)
+    kind: Mapped[str] = mapped_column(String(20), default="service", server_default="service")
+    tip_cents: Mapped[int] = mapped_column(Integer, default=0, server_default="0")   # the part of amount_cents that is tip
     payer_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Review(Base):
+    """The customer's rating of a finished job: one per job, only through their tracking link.
+    Technician averages and counts are always calculated from these, never edited by hand."""
+
+    __tablename__ = "reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), unique=True)
+    technician_id: Mapped[int | None] = mapped_column(ForeignKey("technicians.id", ondelete="SET NULL"), nullable=True, index=True)
+    technician_name: Mapped[str] = mapped_column(String(120))
+    stars: Mapped[int] = mapped_column(Integer)
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    # The owner can keep a review off the public card (e.g. it names a street); its stars still count.
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # 1-2 stars: a dispatcher calls the customer the same day and records it here.
+    followed_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    followed_up_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    follow_up_note: Mapped[str] = mapped_column(String(500), default="")
+
+
+class Favorite(Base):
+    """A customer's favorite technician, by the customer's phone number (customers have no accounts).
+    Saved from a finished job's tracking page; one per customer. It only adds a preference inside
+    dispatch: it never gives the customer any way to contact the technician."""
+
+    __tablename__ = "favorites"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_phone: Mapped[str] = mapped_column(String(30), unique=True)
+    technician_id: Mapped[int] = mapped_column(ForeignKey("technicians.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SignalReview(Base):
+    """The owner looked at a leakage signal (and what they found). A reviewed signal stays quiet
+    unless something new happens, because the key includes the latest job it's based on."""
+
+    __tablename__ = "signal_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    key: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str] = mapped_column(String(500), default="")
+    reviewed_by: Mapped[str] = mapped_column(String(120))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (UniqueConstraint("kind", "key", name="uq_signal_review"),)
+
+
+class TipPayout(Base):
+    """Money handed to a technician from the tips customers paid (100% of tips are theirs)."""
+
+    __tablename__ = "tip_payouts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    technician_id: Mapped[int | None] = mapped_column(ForeignKey("technicians.id", ondelete="SET NULL"), nullable=True, index=True)
+    technician_name: Mapped[str] = mapped_column(String(120))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    recorded_by: Mapped[str] = mapped_column(String(120))
 
 
 class AppSetting(Base):
@@ -267,6 +332,11 @@ class Job(Base):
     # Kept so a job still shows who worked it after that technician is deleted.
     # Set by a dispatcher when this job's price differs from the service's fixed price.
     amount_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # "Request my favorite first": who the customer asked for (kept as a name too, for the record).
+    favorite_technician_id: Mapped[int | None] = mapped_column(ForeignKey("technicians.id", ondelete="SET NULL"), nullable=True)
+    favorite_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # The tip the customer chose on the rating card (cents). 100% goes to the technician.
+    tip_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
     auto_assigned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # A dispatcher assigned, reassigned or unassigned it by hand: auto-dispatch leaves it alone.
     auto_hold: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -287,7 +357,8 @@ class Job(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     service: Mapped[Service] = relationship()
-    technician: Mapped[Technician | None] = relationship()
+    technician: Mapped[Technician | None] = relationship(foreign_keys=[technician_id])
+    review: Mapped["Review | None"] = relationship(cascade="all, delete-orphan", uselist=False)
     payments: Mapped[list["Payment"]] = relationship(cascade="all, delete-orphan", order_by="Payment.id")
     events: Mapped[list["JobEvent"]] = relationship(
         back_populates="job", cascade="all, delete-orphan", order_by="JobEvent.id"

@@ -29,6 +29,7 @@ class RequestIn(Trimmed):
     service_code: str = Field(max_length=40)
     description: str = Field(min_length=3, max_length=2000)
     language: Lang = "en"
+    favorite_first: bool = False   # "Request my favorite first"
     website: str = ""  # honeypot: real people never fill this hidden field
 
 
@@ -44,6 +45,7 @@ class StaffJobIn(Trimmed):
     description: str = Field(default="", max_length=2000)
     language: Lang = "en"
     dispatcher_notes: str = Field(default="", max_length=2000)
+    favorite_first: bool = False   # the customer asked for their favorite technician
 
 
 class JobUpdateIn(Trimmed):
@@ -212,3 +214,36 @@ class AmountIn(BaseModel):
     """The job's price in dollars; null goes back to the service's fixed price."""
 
     amount_usd: Decimal | None = Field(default=None, gt=0, le=100000, decimal_places=2)
+
+
+class ReviewIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+    tags: list[str] = Field(default_factory=list, max_length=10)
+    comment: str = Field(default="", max_length=500)
+    tip_cents: int = Field(default=0, ge=0, le=50000)    # no tip, or $1 to $500 (100% to the technician)
+
+    @field_validator("tip_cents")
+    @classmethod
+    def _tip(cls, v):
+        if 0 < v < 100:
+            raise ValueError("A tip is at least $1.")
+        return v
+
+
+class TipPayoutIn(BaseModel):
+    amount_usd: Decimal = Field(gt=0, le=100000, decimal_places=2)
+    note: str = Field(default="", max_length=300)
+
+
+class FollowUpIn(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class VisibilityIn(BaseModel):
+    hidden: bool
+
+
+class SignalReviewIn(BaseModel):
+    kind: Literal["repeat_quiet", "cancelled_after_arrival"]
+    key: str = Field(min_length=1, max_length=120)
+    note: str = Field(default="", max_length=500)

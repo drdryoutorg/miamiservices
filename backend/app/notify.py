@@ -37,7 +37,7 @@ def customer_variables(job: Job) -> dict[str, str]:
     tech = job.technician
     return {
         "1": first_name(job.customer_name),
-        "2": tech.name if tech else "",
+        "2": first_name(tech.name) if tech else "",  # first name only, like the tracking page
         "3": trade_label(job.trade, lang),
         "4": job.code or "",
         "5": tracking_url(job),

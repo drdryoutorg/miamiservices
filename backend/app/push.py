@@ -128,3 +128,25 @@ def send_test(*, technician_id: int | None = None, user_id: int | None = None) -
     _send(rows, {"title": "Miami Rescue 24/7", "body": "Notifications are working on this phone.",
                  "url": "", "tag": "test"})
     return len(rows)
+
+
+def notify_low_rating(review_id: int) -> None:
+    """Background task: a 1-2 star rating goes to every dispatcher's phone right away."""
+    if not enabled():
+        return
+    from .models import Review
+    from .reviews import label_tags
+    with SessionLocal() as db:
+        r = db.get(Review, review_id)
+        if not r:
+            return
+        job = db.get(Job, r.job_id)
+        details = ", ".join(x for x in (label_tags(r.tags), (r.comment or "")[:80]) if x)
+        payload = {
+            "title": f"Low rating: {r.stars} star{'s' if r.stars > 1 else ''} on {job.code}",
+            "body": f"{r.technician_name}. {details}".strip(". ") + ". Call the customer today.",
+            "url": f"{settings.staff_base_url.rstrip('/')}/dispatch",
+            "tag": f"review-{r.id}",
+        }
+    stmt = (select(PushSubscription).join(User, PushSubscription.user_id == User.id).where(User.is_active))
+    _send(_rows(stmt), payload)

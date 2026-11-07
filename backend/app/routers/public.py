@@ -2,17 +2,17 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import address as addr
-from .. import billing, location, payments, push
+from .. import billing, location, payments, push, reviews
 from ..config import settings
 from ..db import get_db
 from ..jobs import log
-from ..models import Job, Service
+from ..models import Technician, Job, Service
 from ..ratelimit import limit
-from ..schemas import CaptureIn, AddressCheckIn, RequestIn
+from ..schemas import CaptureIn, ReviewIn, AddressCheckIn, RequestIn
 from ..serializers import iso, photo_url, service_out
 from ..trades import TRADES
 from ..utils import check_street, normalize_phone
@@ -98,6 +98,13 @@ def create_job(db: Session, data, source: str, actor: str) -> Job:
     db.flush()
     job.code = f"MR-{1000 + job.id}"
     log(job, actor, "created", f"Request received ({'web form' if source == 'web' else 'phone'}).")
+    if getattr(data, "favorite_first", False):
+        from ..models import Favorite
+        fav = db.scalar(select(Favorite).where(Favorite.customer_phone == job.customer_phone))
+        if fav and fav.technician_id:
+            tech = db.get(Technician, fav.technician_id)
+            job.favorite_technician_id, job.favorite_name = tech.id, tech.name
+            log(job, actor, "note", f"The customer asked for their favorite technician, {tech.name}, first.")
     return job
 
 
@@ -133,9 +140,7 @@ def track(token: str, db: Session = Depends(get_db)):
         "service": service_out(job.service),
         "trade": job.trade,
         "customer_first_name": job.customer_name.split(" ")[0],
-        "technician": ({"name": tech.name, "trades": tech.trades or [], "photo_url": photo_url(tech)} if tech
-                       else {"name": job.technician_name, "trades": [], "photo_url": None}
-                       if job.status != "new" and job.technician_name else None),
+        "technician": technician_card(db, job),
         "created_at": iso(job.created_at),
         "assigned_at": iso(job.assigned_at),
         "en_route_at": iso(job.en_route_at),
@@ -147,6 +152,8 @@ def track(token: str, db: Session = Depends(get_db)):
         "location": live,
         "destination": there,
         "payment": billing.view(job),
+        "review": reviews.customer_view(job),
+        "favorite": favorite_view(db, job),
     }
     job_id = job.id
     db.commit()  # done with the database before (maybe) asking Google
@@ -182,19 +189,28 @@ def pay_order(token: str, request: Request, db: Session = Depends(get_db)):
     job = _job_by_token(db, token)
     if job.status != "done":
         raise HTTPException(status_code=409, detail="You can pay once the job is done.")
-    if billing.status(job) in ("paid", "pending"):
-        raise HTTPException(status_code=409, detail="This job has already been paid.")
+    charge = billing.next_charge(job)
+    if not charge:
+        if billing.status(job) in ("paid", "pending"):
+            raise HTTPException(status_code=409, detail="This job has already been paid.")
+        raise HTTPException(status_code=409, detail="There's no price for this job yet. Please call us.")
     if not payments.enabled():
         raise HTTPException(status_code=503, detail="Online payment isn't available right now. Please call us to pay.")
-    amount = billing.amount_due(job)
-    if not amount:
-        raise HTTPException(status_code=409, detail="There's no price for this job yet. Please call us.")
     job_id, code = job.id, job.code
-    description = f"{settings.company_name or 'Miami Rescue 24/7'} {code}: {job.service.name_en if job.service else job.trade}"
+    first = (job.technician_name or "the technician").split(" ")[0]
+    service_name = job.service.name_en if job.service else job.trade
+    items = []
+    if charge["service"]:
+        items.append((f"{code}: {service_name}", charge["service"]))
+    if charge["tip"]:
+        items.append((f"Tip for {first} (100% to the technician)", charge["tip"]))
+    invoice = code if charge["kind"] != "tip" else f"{code}-TIP"     # PayPal allows one payment per invoice
+    description = f"{settings.company_name or 'Miami Rescue 24/7'} {code}"
     db.commit()  # done with the database before talking to PayPal
-    order_id = payments.create_order(job_id, code, description, amount)
+    order_id = payments.create_order(job_id, invoice, description, items)
     from ..models import Payment
-    db.add(Payment(job_id=job_id, mode=payments.mode(), order_id=order_id, amount_cents=amount))
+    db.add(Payment(job_id=job_id, mode=payments.mode(), order_id=order_id, amount_cents=charge["total"],
+                   kind=charge["kind"], tip_cents=charge["tip"]))
     db.commit()
     return {"order_id": order_id}
 
@@ -260,3 +276,133 @@ def _handle_webhook(event: dict) -> None:
             if pay and pay.status != "failed":
                 pay.status = "failed"
                 db.commit()
+
+
+# ---------- The technician card on the customer's tracking page ----------
+# Builds trust in who is coming, and never opens a way around Rescue: first name only, and no
+# phone, WhatsApp, address or anything that would let the customer hire the technician directly.
+
+def technician_card(db: Session, job: Job) -> dict | None:
+    from ..address import area_of
+    from ..licensing import check
+    from ..trades import LICENSED_TRADES
+    if job.status == "new":
+        return None
+    tech = job.technician
+    if not tech:
+        if not job.technician_name:
+            return None
+        return {"name": job.technician_name.split(" ")[0], "photo_url": None, "trade": job.trade,
+                "license_verified": None, "jobs_completed": None, "rating": None, "reviews": [], "area": area_of(job.zip_code)}
+    done = reviews.jobs_completed(db, tech.id)
+    return {
+        "name": tech.name.split(" ")[0],
+        "photo_url": photo_url(tech),
+        "trade": job.trade,
+        # Only for trades Florida licenses, and only if the license check passes for this job's trade.
+        "license_verified": check(tech, job.trade).ok if job.trade in LICENSED_TRADES else None,
+        "jobs_completed": done,                        # jobs completed in Rescue only
+        "rating": reviews.stats(db, tech.id),          # average and count, from customers' ratings
+        "reviews": reviews.public_reviews(db, tech.id),  # recent reviews, no names, contact details removed
+        "area": area_of(job.zip_code),
+    }
+
+
+
+# ---------- Rating the job (the card appears by itself when the job is done) ----------
+
+@router.post("/track/{token}/review")
+def rate_job(token: str, data: ReviewIn, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db)):
+    """Only through the customer's own tracking link, only once per job, only after it's done."""
+    from sqlalchemy.exc import IntegrityError
+    from ..jobs import log
+    from ..models import Review
+    from ..ratelimit import limit
+    limit(request, f"review-{token[:16]}", 10, 600, "Too many attempts. Please wait a few minutes.")
+    job = _job_by_token(db, token)
+    if job.status != "done":
+        raise HTTPException(status_code=409, detail="You can rate the service once the job is done.")
+    if job.review is not None:
+        raise HTTPException(status_code=409, detail="You already rated this job. Thank you!")
+    if not job.technician_name:
+        raise HTTPException(status_code=409, detail="There's no technician to rate on this job.")
+    allowed = set(reviews.GOOD_TAGS + reviews.BAD_TAGS)
+    tags = list(dict.fromkeys(data.tags))
+    if any(t not in allowed for t in tags):
+        raise HTTPException(status_code=422, detail="Unknown tag.")
+    review = Review(job_id=job.id, technician_id=job.technician_id, technician_name=job.technician_name,
+                    stars=data.stars, tags=tags, comment=data.comment.strip())
+    db.add(review)
+    if data.tip_cents:
+        job.tip_cents = data.tip_cents
+        log(job, "Customer", "note", f"Added a ${payments.money(data.tip_cents)} tip for "
+            f"{job.technician_name.split(' ')[0]} (100% to the technician), to be paid by PayPal.")
+    detail = f"Customer rated {data.stars} star{'s' if data.stars > 1 else ''}"
+    if tags:
+        detail += f" ({reviews.label_tags(tags)})"
+    if review.comment:
+        detail += f': "{review.comment[:200]}"'
+    log(job, "Customer", "review", detail + ".")
+    try:
+        db.commit()
+    except IntegrityError:          # two submits at the same moment: the first one wins
+        db.rollback()
+        raise HTTPException(status_code=409, detail="You already rated this job. Thank you!")
+    if data.stars <= reviews.LOW_STARS:
+        bg.add_task(push.notify_low_rating, review.id)
+    db.refresh(job)
+    return reviews.customer_view(job)
+
+
+
+# ---------- Favorite technician (a preference inside dispatch, never a contact path) ----------
+
+def favorite_view(db: Session, job: Job) -> dict:
+    from ..models import Favorite
+    fav = db.scalar(select(Favorite).where(Favorite.customer_phone == job.customer_phone))
+    tech = job.technician
+    outcome = None
+    if job.favorite_name:
+        if job.status == "new":
+            outcome = "waiting"
+        elif job.technician_id and job.technician_id == job.favorite_technician_id:
+            outcome = "assigned"
+        elif job.technician_name:
+            outcome = "other"
+    return {
+        "requested": job.favorite_name.split(" ")[0] if job.favorite_name else None,
+        "outcome": outcome,
+        # Only the technician who did this (finished) job can be saved, by this customer.
+        "can_save": job.status == "done" and bool(tech and tech.active),
+        "is_favorite": bool(fav and tech and fav.technician_id == tech.id),
+    }
+
+
+@router.post("/track/{token}/favorite")
+def save_favorite(token: str, db: Session = Depends(get_db)):
+    from ..jobs import log
+    from ..models import Favorite
+    job = _job_by_token(db, token)
+    if job.status != "done" or not job.technician or not job.technician.active:
+        raise HTTPException(status_code=409, detail="You can save a technician as your favorite once your job is done.")
+    fav = db.scalar(select(Favorite).where(Favorite.customer_phone == job.customer_phone))
+    if not fav:
+        fav = Favorite(customer_phone=job.customer_phone)
+        db.add(fav)
+    fav.technician_id, fav.job_id = job.technician.id, job.id
+    log(job, "Customer", "note", f"The customer saved {job.technician.name} as their favorite technician.")
+    db.commit()
+    return favorite_view(db, job)
+
+
+@router.delete("/track/{token}/favorite")
+def remove_favorite(token: str, db: Session = Depends(get_db)):
+    from ..jobs import log
+    from ..models import Favorite
+    job = _job_by_token(db, token)
+    fav = db.scalar(select(Favorite).where(Favorite.customer_phone == job.customer_phone))
+    if fav:
+        db.delete(fav)
+        log(job, "Customer", "note", "The customer removed their favorite technician.")
+        db.commit()
+    return favorite_view(db, job)

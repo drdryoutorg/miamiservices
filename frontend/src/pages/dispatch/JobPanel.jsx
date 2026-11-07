@@ -7,6 +7,11 @@ import { href, navigate } from "../../lib/router";
 import { openWhatsApp, whatsappWebUrl } from "../../lib/whatsapp";
 import { usd } from "../../lib/paypal";
 
+const TAG_LABELS = {
+  on_time: "On time", professional: "Professional", quality: "Quality work", clean: "Clean", explained: "Explained everything",
+  late: "Late", unprofessional: "Unprofessional", poor_quality: "Poor quality", messy: "Messy", unclear: "Didn't explain",
+};
+
 function PaymentBlock({ job, busy, act }) {
   const p = job.payment;
   const [editing, setEditing] = useState(false);
@@ -52,6 +57,14 @@ function PaymentBlock({ job, busy, act }) {
           <p className="text-sm text-muted">{job.status === "done" ? "Not paid yet. The customer can pay on their tracking page." : "The customer can pay on their tracking page once the job is done."}</p>
         )}
         {paid && <p className="mt-1 break-all text-xs text-muted">PayPal transaction {paid.capture_id}{paid.payer_email ? `, ${paid.payer_email}` : ""}</p>}
+        {p.tip_cents > 0 && (
+          <p className="mt-2 text-[15px]">
+            Tip {usd(p.tip_cents)} for {job.technician?.name?.split(" ")[0] || "the technician"} (100% theirs):{" "}
+            <span className={p.tip_paid_cents >= p.tip_cents ? "font-semibold text-st-done" : "font-semibold text-st-arrived"}>
+              {p.tip_paid_cents >= p.tip_cents ? "paid" : "chosen, not paid yet"}
+            </span>
+          </p>
+        )}
       </div>
     </div>
   );
@@ -200,7 +213,7 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAss
             )}
           </Section>
 
-          <Section title="Technician">
+          <Section title="Technician" aside={job.favorite && <span className="text-sm font-semibold text-flare">♥ Asked for {job.favorite.name}</span>}>
             {job.technician ? (
               <div className="flex items-center gap-3">
                 <Avatar src={job.technician.photo_url} name={job.technician.name} size={44} />
@@ -282,6 +295,18 @@ export default function JobPanel({ jobId, onClose, onChanged, onAuthError, onAss
                 <button className="font-semibold text-tide" onClick={() => { onClose(); navigate(href("track", trackingToken)); }}>See what the customer sees</button>
                 {job.whatsapp[0] && <a className="text-muted underline" target="_blank" rel="noopener" href={whatsappWebUrl(job.whatsapp[0].to, job.whatsapp[0].text)}>WhatsApp Web</a>}
               </div>
+            </Section>
+          )}
+
+          {job.review && (
+            <Section title="Customer rating">
+              <p className="text-lg leading-none" aria-label={`${job.review.stars} stars`}>
+                <span className="text-[#F5A623]">{"★".repeat(job.review.stars)}</span><span className="text-line">{"★".repeat(5 - job.review.stars)}</span>
+                {job.review.low && <span className="ml-2 rounded-md bg-danger/10 px-1.5 py-0.5 align-middle text-xs font-semibold text-danger">Low rating</span>}
+              </p>
+              {!!job.review.tags.length && <p className="mt-2 text-sm text-muted">{job.review.tags.map((t) => TAG_LABELS[t] || t).join(", ")}</p>}
+              {job.review.comment && <p className="mt-1 text-[15px]">“{job.review.comment}”</p>}
+              {job.review.followed_up_at && <p className="mt-1 text-sm text-st-done">Called by {job.review.followed_up_by}</p>}
             </Section>
           )}
 

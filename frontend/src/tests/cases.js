@@ -921,4 +921,240 @@ export const CASES = [
       return t.rejects(t.api.deleteJob(job.id, t.ownerPassword), /payment records/);
     },
   },
+
+  // ---------------------------------------------------------------- Technician card (DoorDash feature 1)
+  {
+    id: "TC1", section: "Technician card", name: "Customer's tracking page after assignment, then after a finished job",
+    expect: "First name, role, jobs completed counts up; no technician phone anywhere in the customer's data",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const first = tech.name.split(" ")[0];
+      const digits = tech.phone.replace(/\D/g, "").slice(-7);
+      const job1 = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job1.id, tech.id));
+      const tr1 = await t.accepts(t.api.getTracking(tokenOf(job1.tracking_url)));
+      t.ok(tr1.technician.name === first && tr1.technician.trade === "water" && tr1.technician.jobs_completed === 0,
+        `Card: ${JSON.stringify(tr1.technician)}`);
+      t.ok(tr1.technician.license_verified == null, "Shows a license badge for a trade with no state license");
+      t.ok(!JSON.stringify(tr1).includes(digits), "The technician's phone number reaches the customer");
+      await finishJob(t, tech, job1.id);
+      const job2 = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job2.id, tech.id));
+      const tr2 = await t.accepts(t.api.getTracking(tokenOf(job2.tracking_url)));
+      t.ok(tr2.technician.jobs_completed === 1, `Jobs completed: ${tr2.technician.jobs_completed}`);
+      return `${first}, ${tr2.technician.jobs_completed} job completed, no phone`;
+    },
+  },
+
+  // ---------------------------------------------------------------- Ratings (DoorDash feature 2)
+  {
+    id: "RV1", section: "Ratings", name: "Customer tries to rate before the job is done", expect: "Refused",
+    run: async (t) => t.rejects(t.api.rateJob(tokenOf((await phoneJob(t, "water-damage")).tracking_url), { stars: 5, tags: [], comment: "" }), /once the job is done/),
+  },
+  {
+    id: "RV2", section: "Ratings", name: "Customer rates 5 stars, then tries again", expect: "Feeds the technician card; the second rating is refused",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const token = tokenOf(job.tracking_url);
+      const before = await t.accepts(t.api.getTracking(token));
+      t.ok(before.review.can_rate === true, "The rating card isn't offered");
+      const r = await t.accepts(t.api.rateJob(token, { stars: 5, tags: ["on_time", "clean"], comment: "Great" }));
+      t.ok(r.can_rate === false && r.submitted.stars === 5, `After: ${JSON.stringify(r)}`);
+      const card = (await t.accepts(t.api.getTracking(token))).technician;
+      t.ok(card.rating?.average === 5 && card.rating.count === 1 && card.reviews[0]?.comment === "Great", `Card: ${JSON.stringify(card)}`);
+      await t.rejects(t.api.rateJob(token, { stars: 1, tags: [], comment: "" }), /already rated/);
+      return "5.0 from 1 review on the card; second rating refused";
+    },
+  },
+  {
+    id: "RV3", section: "Ratings", name: "1-star rating (Late, Messy)", expect: "Needs a call right away; cleared when marked called",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const before = (await t.accepts(t.api.reviewsAttention())).needs_call;
+      await t.accepts(t.api.rateJob(tokenOf(job.tracking_url), { stars: 1, tags: ["late", "messy"], comment: "Came very late" }));
+      t.ok((await t.accepts(t.api.reviewsAttention())).needs_call === before + 1, "Not flagged for a call");
+      const row = (await t.accepts(t.api.listReviews("call"))).reviews.find((r) => r.job.id === job.id);
+      t.ok(row?.low && row.job.customer_name && row.technician_name === tech.name, `Row: ${JSON.stringify(row)}`);
+      await t.accepts(t.api.followUpReview(row.id, "Apologized"));
+      t.ok((await t.accepts(t.api.reviewsAttention())).needs_call === before, "Still flagged after the call");
+      return "Flagged, then cleared after the call";
+    },
+  },
+  {
+    id: "RV4", section: "Ratings", name: "Rating with a made-up tag, or 6 stars", expect: "Refused",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const token = tokenOf(job.tracking_url);
+      await t.rejects(t.api.rateJob(token, { stars: 5, tags: ["amazing"], comment: "" }), /422|Unknown tag/);
+      return t.rejects(t.api.rateJob(token, { stars: 6, tags: [], comment: "" }), /422|1 to 5|less than or equal/);
+    },
+  },
+  {
+    id: "RV5", section: "Ratings", name: "Review comment with a phone number and an email", expect: "Removed on the public card; the office sees the original",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      for (let i = 0; i < 2; i++) {
+        const job = await phoneJob(t, "water-damage");
+        await t.accepts(t.api.assignJob(job.id, tech.id));
+        await finishJob(t, tech, job.id);
+        if (i === 0) await t.accepts(t.api.rateJob(tokenOf(job.tracking_url), { stars: 5, tags: [], comment: "Call him at 305-234-5679 or x@y.com" }));
+        else {
+          const card = (await t.accepts(t.api.getTracking(tokenOf(job.tracking_url)))).technician;
+          t.ok(card.reviews[0]?.comment === "Call him at [removed] or [removed]", `Card shows: ${card.reviews[0]?.comment}`);
+        }
+      }
+      return "Contact details removed on the card";
+    },
+  },
+
+  // ---------------------------------------------------------------- Tips (DoorDash feature 3)
+  {
+    id: "TP1", section: "Tips", name: "Customer rates and adds a $20 tip before paying", expect: "The next payment is service + tip, in one PayPal payment",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const token = tokenOf(job.tracking_url);
+      await t.accepts(t.api.rateJob(token, { stars: 5, tags: [], comment: "", tip_cents: 2000 }));
+      const due = (await t.accepts(t.api.getTracking(token))).payment.due;
+      t.ok(due?.kind === "service_tip" && due.service === 250000 && due.tip === 2000 && due.total === 252000, `Due: ${JSON.stringify(due)}`);
+      return "Service $2,500.00 + tip $20.00 = $2,520.00 due";
+    },
+  },
+  {
+    id: "TP2", section: "Tips", name: "Tip of 50 cents, or $600", expect: "Refused (a tip is $1 to $500)",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const token = tokenOf(job.tracking_url);
+      await t.rejects(t.api.rateJob(token, { stars: 5, tags: [], comment: "", tip_cents: 50 }), /422|at least \$1|between \$1/);
+      return t.rejects(t.api.rateJob(token, { stars: 5, tags: [], comment: "", tip_cents: 60000 }), /422|less than or equal|between \$1/);
+    },
+  },
+  {
+    id: "TP3", section: "Tips", name: "Customer pays service + tip; the owner pays the tip out", expect: "Receipt shows both; the technician earns 100%; payouts never exceed what's owed",
+    only: ["demo"], skipWhy: "Paying needs PayPal keys; the backend tests cover it against a stand-in PayPal",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const token = tokenOf(job.tracking_url);
+      await t.accepts(t.api.rateJob(token, { stars: 5, tags: [], comment: "", tip_cents: 2000 }));
+      const o = await t.accepts(t.api.payOrder(token));
+      const paid = await t.accepts(t.api.payCapture(token, o.order_id));
+      t.ok(paid.status === "paid" && paid.paid_total_cents === 252000 && paid.tip_paid_cents === 2000 && paid.amount_cents === 250000, `Receipt: ${JSON.stringify(paid)}`);
+      await t.rejects(t.api.recordTipPayout(tech.id, "25", ""), /Only \$20.00 in tips is owed/);
+      const after = await t.accepts(t.api.recordTipPayout(tech.id, "15", "Cash"));
+      t.ok(after.earned_cents === 2000 && after.owed_cents === 500, `Tips: ${JSON.stringify(after)}`);
+      return "$2,520.00 paid; $20.00 tip earned, $15.00 paid out, $5.00 owed";
+    },
+  },
+  {
+    id: "TP4", section: "Tips", name: "Customer pays first, then rates and tips $10", expect: "A separate tip-only payment",
+    only: ["demo"], skipWhy: "Paying needs PayPal keys; the backend tests cover it against a stand-in PayPal",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      const token = tokenOf(job.tracking_url);
+      const o1 = await t.accepts(t.api.payOrder(token));
+      await t.accepts(t.api.payCapture(token, o1.order_id));
+      await t.accepts(t.api.rateJob(token, { stars: 5, tags: [], comment: "", tip_cents: 1000 }));
+      const due = (await t.accepts(t.api.getTracking(token))).payment.due;
+      t.ok(due?.kind === "tip" && due.total === 1000, `Due: ${JSON.stringify(due)}`);
+      const o2 = await t.accepts(t.api.payOrder(token));
+      const done = await t.accepts(t.api.payCapture(token, o2.order_id));
+      t.ok(done.due === null && done.tip_paid_cents === 1000, `After: ${JSON.stringify(done)}`);
+      return "Service paid, then the $10.00 tip paid on its own";
+    },
+  },
+
+  // ---------------------------------------------------------------- Favorite technician (DoorDash feature 4)
+  {
+    id: "FV1", section: "Favorites", name: "Customer saves A as favorite; next request with \u201cRequest my favorite first\u201d (Lee)",
+    expect: "Goes to A even though fair rotation would pick B (who has never had a job)",
+    run: (t) => withAuto(t, async (made) => {
+      const a = await leeTech(t, made);
+      const first = await leeJob(t);
+      t.ok(first.technician?.id === a.id, "Setup: the first job didn't go to A");
+      const b = await leeTech(t, made);
+      await finishJob(t, a, first.id);
+      const fav = await t.accepts(t.api.saveFavorite(tokenOf(first.tracking_url)));
+      t.ok(fav.is_favorite, "Not saved");
+      const next = await t.accepts(t.api.createJob({ name: t.unique("Fav "), phone: "305 555 0142", street: "123 SW 8th St", unit: "",
+        zip_code: "33901", service_code: "water-damage", description: "again", language: "en", dispatcher_notes: "", favorite_first: true }));
+      t.ok(next.technician?.id === a.id && next.favorite?.technician_id === a.id, `Went to ${next.technician?.name}, B is ${b.name}`);
+      const tr = await t.accepts(t.api.getTracking(tokenOf(next.tracking_url)));
+      t.ok(tr.favorite.outcome === "assigned", `Customer told: ${tr.favorite.outcome}`);
+      return `Assigned to the favorite (${a.name}), not ${b.name}`;
+    }),
+  },
+  {
+    id: "FV2", section: "Favorites", name: "Favorite is busy on another job", expect: "Another verified technician is assigned and the customer is told",
+    run: (t) => withAuto(t, async (made) => {
+      const a = await leeTech(t, made);
+      const first = await leeJob(t);
+      await finishJob(t, a, first.id);
+      await t.accepts(t.api.saveFavorite(tokenOf(first.tracking_url)));
+      await leeJob(t);                                                    // A takes this one: now busy
+      const b = await leeTech(t, made);
+      const next = await t.accepts(t.api.createJob({ name: t.unique("Fav "), phone: "305 555 0142", street: "123 SW 8th St", unit: "",
+        zip_code: "33901", service_code: "water-damage", description: "again", language: "en", dispatcher_notes: "", favorite_first: true }));
+      t.ok(next.technician?.id === b.id, `Went to ${next.technician?.name}`);
+      t.ok(next.events.some((e) => /favorite.*is busy on another job, so another verified technician was assigned/.test(e.detail)), "No note about the favorite");
+      const tr = await t.accepts(t.api.getTracking(tokenOf(next.tracking_url)));
+      t.ok(tr.favorite.outcome === "other", `Customer told: ${tr.favorite.outcome}`);
+      return `${a.name} busy, so ${b.name}; customer told`;
+    }),
+  },
+  {
+    id: "FV3", section: "Favorites", name: "Dispatcher types the caller's number on a phone job", expect: "Finds their favorite (staff only, name only)",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage", { phone: "305 555 0143" });
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      await finishJob(t, tech, job.id);
+      await t.accepts(t.api.saveFavorite(tokenOf(job.tracking_url)));
+      const r = await t.accepts(t.api.favoriteLookup("(305) 555-0143"));
+      t.ok(r.favorite?.name === tech.name && Object.keys(r.favorite).join() === "id,name,active", `Lookup: ${JSON.stringify(r)}`);
+      return `Found ${tech.name}`;
+    },
+  },
+
+  // ---------------------------------------------------------------- Leakage signals (brief rule 7)
+  {
+    id: "SG1", section: "Leakage signals", name: "Job cancelled after the technician arrived", expect: "Flagged for the owner with evidence; quiet once reviewed",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      for (const st of ["en_route", "arrived"]) await t.accepts(t.api.setTechJobStatus(tokenOf(tech.link), job.id, st));
+      await t.accepts(t.api.setJobStatus(job.id, "cancelled", "Customer changed their mind"));
+      const sig = await t.accepts(t.api.getSignals());
+      const row = sig.cancelled_after_arrival.find((r) => r.code === job.code);
+      t.ok(row && row.technician_name === tech.name && row.reason === "Customer changed their mind" && row.arrived_at, `Row: ${JSON.stringify(row)}`);
+      const after = await t.accepts(t.api.reviewSignal("cancelled_after_arrival", row.key, "Checked: false alarm"));
+      t.ok(after.cancelled_after_arrival.find((r) => r.code === job.code).reviewed?.note === "Checked: false alarm" && after.open === sig.open - 1, "Not reviewed");
+      return "Flagged, then reviewed";
+    },
+  },
+  {
+    id: "SG2", section: "Leakage signals", name: "Coordinator opens the signals", expect: "Refused: owner only",
+    only: ["server"], skipWhy: "The demo has only the owner login",
+    run: async (t) => t.asCoordinator(() => t.rejects(t.api.getSignals(), /403|Only the owner/)),
+  },
 ];

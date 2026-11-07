@@ -17,7 +17,7 @@ export function JobFields({ form, setForm, services, hideNotes = false }) {
         {(p) => (
           <Select {...p} value={form.service_code} onChange={set("service_code")}>
             <option value="">Choose…</option>
-            {services.map((s) => <option key={s.code} value={s.code}>{s.name_en}</option>)}
+            {services.map((s) => <option key={s.code} value={s.code}>{s.name_en}{s.price_cents != null ? ` ($${(s.price_cents / 100).toLocaleString("en-US")})` : ""}</option>)}
           </Select>
         )}
       </Field>
@@ -44,10 +44,24 @@ export default function NewJobModal({ open, onClose, onCreated }) {
   const [services, setServices] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [favorite, setFavorite] = useState(null);       // the caller's saved favorite, if any
+  const [favoriteFirst, setFavoriteFirst] = useState(true);
+
+  // As the dispatcher types the caller's number, look up their favorite technician.
+  useEffect(() => {
+    const digits = form.phone.replace(/\D/g, "");
+    if (!open || digits.length < 10) { setFavorite(null); return undefined; }
+    const timer = setTimeout(() => {
+      api.favoriteLookup(form.phone).then((r) => setFavorite(r.favorite && r.favorite.active ? r.favorite : null)).catch(() => setFavorite(null));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [form.phone, open]);
 
   useEffect(() => {
     if (open) {
       setForm(EMPTY);
+      setFavorite(null);
+      setFavoriteFirst(true);
       setError("");
       api.getServices().then(setServices).catch((e) => setError(e.message));
     }
@@ -62,7 +76,7 @@ export default function NewJobModal({ open, onClose, onCreated }) {
     setBusy(true);
     setError("");
     try {
-      onCreated(await api.createJob(form));
+      onCreated(await api.createJob({ ...form, favorite_first: !!favorite && favoriteFirst }));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -74,6 +88,15 @@ export default function NewJobModal({ open, onClose, onCreated }) {
     <Modal open={open} onClose={onClose} title="New phone job" wide>
       <form onSubmit={submit} className="space-y-5 p-5">
         <JobFields form={form} setForm={setForm} services={services} />
+        {favorite && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-paper p-4">
+            <input type="checkbox" className="mt-1 h-5 w-5 accent-[rgb(var(--tide))]" checked={favoriteFirst} onChange={(e) => setFavoriteFirst(e.target.checked)} />
+            <span>
+              <span className="block font-semibold"><span className="text-flare">♥</span> Their favorite is {favorite.name}. Ask for them first</span>
+              <span className="block text-sm text-muted">Auto-assign sends them if they're available and licensed for this job; otherwise another verified technician.</span>
+            </span>
+          </label>
+        )}
         <ErrorNote>{error}</ErrorNote>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

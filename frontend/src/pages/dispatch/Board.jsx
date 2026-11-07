@@ -164,7 +164,7 @@ function JobCards({ jobs, now, onOpen, onAssign, onDelete, canDelete }) {
   );
 }
 
-export default function Board({ onAuthError, user }) {
+export default function Board({ onAuthError, user, needsCall = 0, onOpenReviews }) {
   const wide = useIsWide();
   const [jobs, setJobs] = useState(null);
   const [error, setError] = useState("");
@@ -315,6 +315,15 @@ export default function Board({ onAuthError, user }) {
         </p>
       )}
 
+      {needsCall > 0 && (
+        <button type="button" onClick={onOpenReviews}
+          className="mt-5 flex w-full items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/[0.06] px-4 py-3 text-left">
+          <span className="text-[15px] font-semibold text-danger">
+            {needsCall === 1 ? "1 low rating needs a call today" : `${needsCall} low ratings need a call today`}
+          </span>
+          <span className="text-sm font-semibold text-danger underline">Open reviews</span>
+        </button>
+      )}
       {autoCfg && (
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-4 py-3">
           <button type="button" role="switch" aria-checked={autoCfg.on} disabled={autoBusy}

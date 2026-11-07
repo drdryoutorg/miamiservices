@@ -13,7 +13,7 @@ def photo_url(tech: Technician | None) -> str | None:
 
 
 def service_out(s: Service) -> dict:
-    return {"code": s.code, "trade": s.trade, "name_en": s.name_en, "name_es": s.name_es}
+    return {"code": s.code, "trade": s.trade, "name_en": s.name_en, "name_es": s.name_es, "price_cents": s.price_cents}
 
 
 STATUS_WORDS = {"C": "Current", "P": "Probation", "S": "Suspended", "A": "Active", "I": "Inactive"}
@@ -84,7 +84,7 @@ def card_out(card) -> dict:
             "expires_on": card.expires_on.isoformat(), **_timing(card)}
 
 
-def tech_out(t: Technician, active_jobs: int = 0, states: dict | None = None) -> dict:
+def tech_out(t: Technician, active_jobs: int = 0, states: dict | None = None, favorites: int = 0) -> dict:
     states = states or {}
     return {
         **tech_summary(t),
@@ -94,6 +94,7 @@ def tech_out(t: Technician, active_jobs: int = 0, states: dict | None = None) ->
         "cards": [card_out(c) for c in t.cards],
         "areas": t.areas or [],
         "available": t.available,
+        "favorites": favorites,
         "link": tech_url(t.access_token),
         "active_jobs": active_jobs,
     }
@@ -159,8 +160,10 @@ def event_out(e: JobEvent) -> dict:
 def job_detail(j: Job, technicians: list[Technician], active_counts: dict[int, int]) -> dict:
     candidates = []
     for t in technicians:
-        candidates.append({**tech_summary(t), "active_jobs": active_counts.get(t.id, 0), **check(t, j.trade).as_dict()})
-    candidates.sort(key=lambda c: (c["hard_block"], c["needs_confirm"], c["active_jobs"], c["name"]))
+        candidates.append({**tech_summary(t), "active_jobs": active_counts.get(t.id, 0), **check(t, j.trade).as_dict(),
+                           "favorite": t.id == j.favorite_technician_id})
+    # The customer's favorite goes first among those who can take it (the rules still decide who can).
+    candidates.sort(key=lambda c: (c["hard_block"], c["needs_confirm"], not c["favorite"], c["active_jobs"], c["name"]))
     return {
         **job_out(j),
         "events": [event_out(e) for e in j.events],
@@ -169,7 +172,14 @@ def job_detail(j: Job, technicians: list[Technician], active_counts: dict[int, i
         "whatsapp_mode": settings.whatsapp_mode,
         "live": live_out(j),
         "payment": _staff_payment(j),
+        "review": _staff_review(j),
+        "favorite": {"name": j.favorite_name, "technician_id": j.favorite_technician_id} if j.favorite_name else None,
     }
+
+
+def _staff_review(j: Job) -> dict | None:
+    from . import reviews
+    return reviews.staff_view(j.review)
 
 
 def _staff_payment(j: Job) -> dict:

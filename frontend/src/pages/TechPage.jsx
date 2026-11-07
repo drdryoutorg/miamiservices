@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { usd } from "../lib/paypal";
 import { Avatar, Button, ErrorNote, LangToggle, LinkButton, Modal, Spinner, StatusPill } from "../components/ui";
 import { Phone, Pin, TradeIcon } from "../components/icons";
 import { useLang } from "../lib/i18n";
@@ -265,6 +266,55 @@ export default function TechPage({ token }) {
               <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-transform duration-200 ${data.technician.available ? "translate-x-7" : "translate-x-1"}`} />
             </button>
           </div>
+        )}
+        {data?.tips && (
+          <section className="rounded-xl border border-line bg-surface p-4" aria-label={t("tips_title")}>
+            <p className="text-sm font-semibold text-muted">{t("tips_title")}</p>
+            {data.tips.earned_cents ? (
+              <>
+                <p className="mt-1 text-2xl font-bold tabular-nums">{usd(data.tips.earned_cents)}</p>
+                <p className="text-sm text-muted">{t("tips_summary", { earned: usd(data.tips.earned_cents), paid: usd(data.tips.paid_out_cents), owed: usd(data.tips.owed_cents) })}</p>
+                <ul className="mt-2 space-y-1 text-[15px]">
+                  {data.tips.jobs.slice(0, 10).map((j) => (
+                    <li key={j.code} className="flex justify-between"><span className="text-muted">{j.code}</span><span className="font-semibold tabular-nums">{usd(j.tip_cents)}</span></li>
+                  ))}
+                </ul>
+              </>
+            ) : <p className="mt-1 text-[15px] text-muted">{t("tips_none")}</p>}
+          </section>
+        )}
+        {data?.reputation && (
+          <section className="rounded-xl border border-line bg-surface p-4" aria-label={t("rep_title")}>
+            <p className="text-sm font-semibold text-muted">{t("rep_title")}</p>
+            {data.reputation.rating ? (
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[15px]">
+                <span className="text-2xl font-bold tabular-nums">{data.reputation.rating.average.toFixed(1)}</span>
+                <span className="text-[#F5A623]" aria-hidden="true">★</span>
+                <span className="text-muted">{data.reputation.rating.count === 1 ? t("reviews_one") : t("reviews_count", { n: data.reputation.rating.count })}</span>
+                <span className="text-muted">{data.reputation.jobs_completed === 1 ? t("jobs_done_one") : t("jobs_done", { n: data.reputation.jobs_completed })}</span>
+              </p>
+            ) : <p className="mt-1 text-[15px] text-muted">{t("rep_later", { n: data.reputation.min_reviews })}</p>}
+            {!!Object.keys(data.reputation.tag_counts || {}).length && (
+              <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+                {Object.entries(data.reputation.tag_counts).sort((a, b) => b[1] - a[1]).map(([tag, n]) => (
+                  <li key={tag} className={`rounded-full px-2.5 py-1 font-medium ${["late", "unprofessional", "poor_quality", "messy", "unclear"].includes(tag) ? "bg-st-arrived/10 text-st-arrived" : "bg-ink/[0.05]"}`}>
+                    {t(`tag_${tag}`)} ×{n}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!!data.reputation.comments.length && (
+              <div className="mt-3">
+                <p className="text-sm font-semibold text-muted">{t("rep_comments")}</p>
+                <ul className="mt-1 space-y-1.5 text-[15px]">
+                  {data.reputation.comments.map((c, i) => <li key={i}><span className="text-[#F5A623]">{"★".repeat(c.stars)}</span> “{c.comment}”</li>)}
+                </ul>
+              </div>
+            )}
+            <p className="mt-2 text-xs text-muted">{t("jobs_done", { n: data.reputation.jobs_completed })}</p>
+            {data.favorites > 0 && <p className="mt-2 text-[15px] font-medium"><span className="text-flare">♥</span> {data.favorites === 1 ? t("favs_one") : t("favs_n", { n: data.favorites })}</p>}
+            <p className="mt-2 text-xs text-muted">{t("rep_private")}</p>
+          </section>
         )}
         {onTheWay && sharing && (
           <p role="status" className={`rounded-xl px-4 py-3 text-[15px] ${sharing === "on" ? "bg-tide/10 text-ink" : "bg-st-arrived/10 font-medium text-ink"}`}>
