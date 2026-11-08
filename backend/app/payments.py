@@ -124,6 +124,17 @@ def capture_order(order_id: str) -> dict:
     return parse_order(r.json())
 
 
+def get_order(order_id: str) -> dict | None:
+    r = _api("GET", f"/v2/checkout/orders/{order_id}")
+    return r.json() if r.status_code == 200 else None
+
+
+def get_capture(capture_id: str) -> dict | None:
+    """PayPal's current view of a capture: COMPLETED, PENDING, REFUNDED, PARTIALLY_REFUNDED, DECLINED or FAILED."""
+    r = _api("GET", f"/v2/payments/captures/{capture_id}")
+    return r.json() if r.status_code == 200 else None
+
+
 def parse_order(order: dict) -> dict:
     unit = (order.get("purchase_units") or [{}])[0]
     capture = ((unit.get("payments") or {}).get("captures") or [{}])[0]

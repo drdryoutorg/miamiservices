@@ -12,7 +12,7 @@ from .jobs import log
 from .models import Job, Payment, utcnow
 
 SERVICE_KINDS = ("service", "service_tip")
-COUNTED = ("completed", "pending")
+COUNTED = ("completed", "pending", "partially_refunded")
 
 
 def amount_due(job: Job) -> int | None:
@@ -50,7 +50,7 @@ def next_charge(job: Job) -> dict | None:
 def status(job: Job) -> str:
     """The service's payment status (a tip on its own doesn't make the job paid)."""
     states = {p.status for p in job.payments if p.kind in SERVICE_KINDS}
-    if "completed" in states:
+    if "completed" in states or "partially_refunded" in states:
         return "paid"
     if "pending" in states:
         return "pending"
@@ -92,6 +92,7 @@ def staff_view(job: Job) -> dict:
             "amount_cents": p.amount_cents, "tip_cents": p.tip_cents or 0, "payer_email": p.payer_email,
             "created_at": p.created_at.isoformat() if p.created_at else None,
             "completed_at": p.completed_at.isoformat() if p.completed_at else None,
+            "checked_at": p.checked_at.isoformat() if p.checked_at else None,
         } for p in job.payments],
     }
 

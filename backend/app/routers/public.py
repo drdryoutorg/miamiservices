@@ -126,8 +126,11 @@ def submit_request(data: RequestIn, request: Request, bg: BackgroundTasks, db: S
 
 
 @router.get("/track/{token}")
-def track(token: str, db: Session = Depends(get_db)):
+def track(token: str, bg: BackgroundTasks, db: Session = Depends(get_db)):
     job = db.scalar(select(Job).where(Job.tracking_token == token))
+    if job and job.payments:               # re-check with PayPal in the background (webhooks can be dropped)
+        from .. import reconcile
+        bg.add_task(reconcile.check_job, job.id)
     if not job:
         raise HTTPException(status_code=404, detail="We couldn't find this request.")
     tech = job.technician if job.status not in ("new",) else None

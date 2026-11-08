@@ -88,7 +88,22 @@ def create_staff_job(data: StaffJobIn, bg: BackgroundTasks, user: User = Depends
 
 
 @router.get("/jobs/{job_id}")
-def read_job(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def read_job(job_id: int, bg: BackgroundTasks, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = get_job(db, job_id)
+    if job.payments:                       # re-check with PayPal in the background (webhooks can be dropped)
+        from .. import reconcile
+        bg.add_task(reconcile.check_job, job.id)
+    return detail(db, job)
+
+
+@router.post("/jobs/{job_id}/payments/check")
+def check_payments_now(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """'Check with PayPal now': ask PayPal about this job's payments right away."""
+    from .. import reconcile
+    job = get_job(db, job_id)
+    db.commit()                            # nothing open while we talk to PayPal
+    reconcile.check_job(job.id, force=True)
+    db.expire_all()
     return detail(db, get_job(db, job_id))
 
 

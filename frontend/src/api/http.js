@@ -88,6 +88,7 @@ export const httpApi = {
   updateDispatchSettings: (data) => req("PUT", "/api/dispatch/settings", data),
   releaseToAuto: (jobId) => req("POST", `/api/jobs/${jobId}/auto`),
   setTechAvailability: (token, available) => req("POST", `/api/tech/${enc(token)}/availability`, { available }),
+  checkPayments: (jobId) => req("POST", `/api/jobs/${jobId}/payments/check`),
   getSignals: () => req("GET", "/api/signals"),
   signalCount: () => req("GET", "/api/signals/count"),
   reviewSignal: (kind, key, note) => req("POST", "/api/signals/review", { kind, key, note }),

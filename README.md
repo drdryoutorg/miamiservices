@@ -370,6 +370,27 @@ one Submit. One rating per job, only through the customer's own tracking link.
   public card, phone numbers, emails and links in comments are removed. The owner can hide a review from the public
   card (its stars still count). A rated job can't be deleted.
 
+## Keeping payments in sync with PayPal
+
+Refunds and late changes reach the app three ways, so a dropped webhook can never leave a refunded job showing Paid:
+
+| Layer | When | Delay |
+|---|---|---|
+| **Webhook** | PayPal sends an event | Instant |
+| **On view** | Opening a job (or the customer's tracking page) re-checks its payments in the background | Seconds |
+| **paypal-sync service** | `python -m app.cli reconcile-payments --loop 60`: every minute for payments up to 7 days old, every 10 minutes up to 30 days, every 6 hours up to 180 days (PayPal's refund window) | ≤ 1 minute |
+
+A check can record: a **full refund** (job Refunded, tip taken back), a **partial refund** (flagged on the job), a
+**pending payment that cleared**, a **declined/failed** payment (no longer counted as paid), and an **abandoned
+checkout** the customer approved in PayPal before closing the page (the capture they approved is finished). Every
+change is logged on the job as "PayPal (check)". The job panel shows when payments were last checked and has
+**Check with PayPal now**.
+
+- Run one pass by hand: `docker compose exec api python -m app.cli reconcile-payments` ("Everything matches PayPal."
+  or what it corrected). Logs: `docker compose logs paypal-sync`.
+- No database transaction is held open while calling PayPal; a lock on its own connection keeps two checkers from
+  overlapping (`backend/app/reconcile.py`).
+
 ## Tips (100% to the technician)
 
 The rating card ends with a tip: No tip (default), $10, $20, $30 or Other ($1 to $500), with "100% goes to <first name>".

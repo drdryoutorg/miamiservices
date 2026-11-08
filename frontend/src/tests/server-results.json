@@ -1,5 +1,5 @@
 {
- "ran_at": "2026-11-07T00:28:26.693Z",
+ "ran_at": "2026-11-08T04:32:56.751Z",
  "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification. No Google or PayPal keys: arrival times came from the distance estimate, and paying itself is covered by the backend tests against a stand-in PayPal.",
  "summary": {
   "pass": 135,
@@ -350,12 +350,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC9502439 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC8394774 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC8284086"
+   "got": "Saved as EC6068788"
   },
   {
    "id": "LC7",
@@ -370,12 +370,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC1913402 expired on 2026-11-03."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC3111368 expired on 2026-11-04."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC9076486 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC7226951 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -520,7 +520,7 @@
   {
    "id": "HY3",
    "status": "pass",
-   "got": "Refused: CFC2394925 is already on file for Shama Construction. Add the technician to it instead."
+   "got": "Refused: CFC8149619 is already on file for Shama Construction. Add the technician to it instead."
   },
   {
    "id": "HY4",
@@ -535,7 +535,7 @@
   {
    "id": "HY6",
    "status": "pass",
-   "got": "Saved CACA43719"
+   "got": "Saved CACA89542"
   },
   {
    "id": "MO1",
@@ -545,12 +545,12 @@
   {
    "id": "MO2",
    "status": "pass",
-   "got": "Saved MRSR1090 and assigned"
+   "got": "Saved MRSR6581 and assigned"
   },
   {
    "id": "MO3",
    "status": "pass",
-   "got": "Saved as MRSR3481"
+   "got": "Saved as MRSR6596"
   },
   {
    "id": "MO4",
@@ -699,8 +699,8 @@
   }
  ],
  "pytest": {
-  "total": 226,
-  "passed": 226,
+  "total": 240,
+  "passed": 240,
   "tests": [
    {
     "file": "test_areas",
@@ -1480,6 +1480,76 @@
    {
     "file": "test_push",
     "name": "test_generate_keys_command_makes_working_keys",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_refund_without_any_webhook_is_caught",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_opening_the_job_checks_right_away",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_the_customers_page_checks_too",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_check_with_paypal_now",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_partial_refund_is_flagged_but_still_paid",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_pending_payment_that_clears",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_declined_payment_stops_counting",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_customer_approved_but_closed_the_page",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_checkout_never_approved_stays_open",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_schedule",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_only_one_checker_at_a_time",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_the_lock_is_always_released",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_command",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_without_keys_nothing_runs",
     "status": "pass"
    },
    {

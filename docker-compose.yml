@@ -69,6 +69,21 @@ services:
       db:
         condition: service_healthy
 
+  # Keeps payment records in step with PayPal (refunds, late completions, unfinished checkouts),
+  # so a dropped webhook can never leave a refunded job showing Paid. Same image as the API.
+  paypal-sync:
+    build: ./backend
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://mr:${POSTGRES_PASSWORD}@db:5432/mr
+    command: ["sh", "-c", "sleep 20 && exec python -m app.cli reconcile-payments --loop 60"]
+    mem_limit: 192m
+    depends_on:
+      api:
+        condition: service_healthy
+
   web:
     build: ./frontend
     restart: unless-stopped

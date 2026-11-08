@@ -10,7 +10,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-ORDERS, PAID = {}, set()
+ORDERS, PAID, CAPTURE_STATE = {}, set(), {}
 
 
 class H(BaseHTTPRequestHandler):
@@ -34,6 +34,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         raw = self._body()
+        if self.path.startswith("/_test/refund/"):      # test only: refund on PayPal's side, send no webhook
+            CAPTURE_STATE[self.path.rsplit("/", 1)[1]] = "REFUNDED"
+            return self._send(200, {"ok": True})
         if self.path == "/v1/oauth2/token":
             user = base64.b64decode(self.headers.get("Authorization", "Basic ").split(" ")[1] or b"").decode()
             if user != "fake-client:fake-secret":
@@ -58,6 +61,9 @@ class H(BaseHTTPRequestHandler):
         return self._send(404, {})
 
     def do_GET(self):  # noqa: N802
+        if self.path.startswith("/v2/payments/captures/"):
+            cid = self.path.rsplit("/", 1)[1]
+            return self._send(200, {"id": cid, "status": CAPTURE_STATE.get(cid, "COMPLETED")})
         if self.path.startswith("/v2/checkout/orders/"):
             return self._send(200, self._order(self.path.split("/")[4]))
         return self._send(404, {})

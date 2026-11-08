@@ -741,6 +741,12 @@ export const demoApi = {
       favorite: favoriteView(j),
     };
   }),
+  checkPayments: (id) => run(() => {
+    requireSession();
+    const j = getJob(id);
+    (j.payments || []).forEach((p) => { p.checked_at = now(); });   // the demo's simulated PayPal never changes on its own
+    return detail(j);
+  }),
   getSignals: () => run(() => { requireOwner(); return signalsOverview(); }),
   signalCount: () => run(() => { requireOwner(); return { open: signalsOverview().open }; }),
   reviewSignal: (kind, key, note) => run(() => {

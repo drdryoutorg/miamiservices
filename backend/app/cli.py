@@ -98,12 +98,25 @@ def main() -> None:
     disable.add_argument("--email", required=True)
     sub.add_parser("list-dispatchers")
     sub.add_parser("generate-push-keys", help="make the VAPID keys for phone notifications")
+    rp = sub.add_parser("reconcile-payments", help="check payments with PayPal (refunds, late completions)")
+    rp.add_argument("--loop", type=int, default=0, help="keep running, checking every N seconds")
     sub.add_parser("sync-dbpr", help="refresh Florida's licensee data and re-check every license")
     test = sub.add_parser("test-whatsapp", help="send one sample WhatsApp through Twilio to check the setup")
     test.add_argument("--to", required=True, help="your own phone, e.g. +13055550100")
     test.add_argument("--lang", choices=["en", "es"], default="en")
     test.add_argument("--tech", action="store_true", help="send the technician template instead")
     args = parser.parse_args()
+
+    if args.cmd == "reconcile-payments":
+        import logging
+        from . import reconcile
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+        if args.loop:
+            reconcile.loop(args.loop)
+        else:
+            changes = reconcile.run_once()
+            print("\n".join(changes) if changes else "Everything matches PayPal.")
+        return
 
     if args.cmd == "generate-push-keys":
         generate_push_keys()

@@ -53,10 +53,23 @@ function PaymentBlock({ job, busy, act }) {
         )}
         {p.status === "pending" && <p className="text-[15px] font-semibold text-st-arrived">PayPal payment pending</p>}
         {p.status === "refunded" && <p className="text-[15px] font-semibold text-muted">Refunded in PayPal</p>}
+        {p.attempts.some((a) => a.status === "partially_refunded") && (
+          <p className="text-[15px] font-semibold text-st-arrived">Partly refunded in PayPal: check the amount there</p>
+        )}
         {(p.status === "unpaid" || p.status === "no_price") && (
           <p className="text-sm text-muted">{job.status === "done" ? "Not paid yet. The customer can pay on their tracking page." : "The customer can pay on their tracking page once the job is done."}</p>
         )}
         {paid && <p className="mt-1 break-all text-xs text-muted">PayPal transaction {paid.capture_id}{paid.payer_email ? `, ${paid.payer_email}` : ""}</p>}
+        {!!p.attempts.length && (() => {
+          const last = p.attempts.map((a) => a.checked_at).filter(Boolean).sort().pop();
+          return (
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted">
+              {last ? `Checked with PayPal ${dateTimeOf(last)}` : "Not checked with PayPal yet"}
+              <button type="button" className="font-semibold text-tide" disabled={busy === "check"}
+                onClick={() => act("check", () => api.checkPayments(job.id))}>{busy === "check" ? "Checking…" : "Check with PayPal now"}</button>
+            </p>
+          );
+        })()}
         {p.tip_cents > 0 && (
           <p className="mt-2 text-[15px]">
             Tip {usd(p.tip_cents)} for {job.technician?.name?.split(" ")[0] || "the technician"} (100% theirs):{" "}
