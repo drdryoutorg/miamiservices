@@ -13,7 +13,10 @@ What a check can change:
   completed/pending -> refunded (job shows Refunded, tip taken back), partially_refunded (flagged),
   failed (declined), completed (a pending payment cleared);
   created (checkout started) -> completed, if the customer approved in PayPal but closed the page
-  before our capture (we finish the capture they approved) or PayPal already captured it.
+  before our capture (we finish the capture they approved) or PayPal already captured it;
+  created -> failed, if PayPal voided the checkout or has dropped it altogether (404: it expires
+  the ones nobody approved). Either way it can never complete, so we stop asking about it. Any
+  other answer from PayPal (5xx, a rate limit, no answer at all) is temporary and changes nothing.
 
 Every change is logged on the job. No database transaction is held open while calling PayPal, and
 a database lock keeps two checkers from working at the same time.
@@ -78,7 +81,7 @@ def check_payment(payment_id: int) -> str | None:
             if cap:
                 change = _apply_capture_status(payment_id, capture_id, cap.get("status"))
         elif status == "created" and order_id and utcnow() - created <= CREATED_WINDOW:
-            order = payments.get_order(order_id)
+            order, http_status = payments.get_order(order_id)
             state = (order or {}).get("status")
             if state == "APPROVED":                 # approved in PayPal, page closed before our capture
                 result = payments.capture_order(order_id)
@@ -87,6 +90,11 @@ def check_payment(payment_id: int) -> str | None:
                 change = _record(order_id, payments.parse_order(order))
             elif state == "VOIDED":
                 change = _set_status(payment_id, "failed", "PayPal voided this checkout.")
+            elif http_status == 404:                # PayPal expires checkouts nobody approved
+                change = _set_status(payment_id, "failed",
+                                     "This checkout expired in PayPal before the customer paid, so it can no "
+                                     "longer be completed. The customer can start a new payment at any time.")
+            # anything else (5xx, a rate limit, no answer) is temporary: leave it and try again later
     except Exception as exc:  # noqa: BLE001 - one payment must never stop the rest
         logger.warning("Checking payment %s with PayPal failed: %s", payment_id, exc)
     with SessionLocal() as db:

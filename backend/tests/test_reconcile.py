@@ -17,6 +17,8 @@ class SilentPayPal(FakePayPal):
     def __init__(self):
         super().__init__()
         self.capture_state = {}
+        self.dropped = set()       # orders PayPal has expired: gone for good (404)
+        self.failing = set()       # orders PayPal can't answer about right now (500): temporary
 
     def __call__(self, method, url, **kw):
         path = url.split("paypal.com", 1)[1]
@@ -26,6 +28,12 @@ class SilentPayPal(FakePayPal):
             return httpx.Response(200, json={"id": cid, "status": self.capture_state.get(cid, "COMPLETED")}, request=req)
         if path.startswith("/v2/checkout/orders/") and method == "GET":
             oid = path.split("/")[4]
+            if oid in self.dropped:
+                self.calls.append((method, path, None))
+                return httpx.Response(404, json={"name": "RESOURCE_NOT_FOUND"}, request=req)
+            if oid in self.failing:
+                self.calls.append((method, path, None))
+                return httpx.Response(500, json={"name": "INTERNAL_SERVER_ERROR"}, request=req)
             o = self.orders[oid]
             if o["status"] in ("CREATED", "APPROVED", "VOIDED"):
                 self.calls.append((method, path, None))
@@ -71,6 +79,20 @@ def forget_checks():
         for p in db.query(Payment).all():
             p.checked_at = None
         db.commit()
+
+
+def payment_ids():
+    from app.db import SessionLocal
+    from app.models import Payment
+    with SessionLocal() as db:
+        return [p.id for p in db.query(Payment).order_by(Payment.id).all()]
+
+
+def payment_status(pid):
+    from app.db import SessionLocal
+    from app.models import Payment
+    with SessionLocal() as db:
+        return db.get(Payment, pid).status
 
 
 def test_refund_without_any_webhook_is_caught(staff, client, paypal):
@@ -164,6 +186,41 @@ def test_checkout_never_approved_stays_open(staff, client, paypal):
     forget_checks()
     assert reconcile.run_once() == []
     assert client.get(f"/api/track/{tracking}").json()["payment"]["status"] == "unpaid"
+
+
+def test_a_checkout_paypal_has_dropped_is_closed_and_left_alone(staff, client, paypal):
+    """PayPal expires checkouts nobody approved (404). They can never complete, so stop asking."""
+    jid, tracking, _ = done_job(staff, client)
+    order = client.post(f"/api/track/{tracking}/pay/order").json()["order_id"]
+    pid = payment_ids()[0]
+    paypal.dropped.add(order)
+    forget_checks()
+    assert reconcile.run_once() == [f"payment {pid}: created -> failed"]
+    d = staff.get(f"/api/jobs/{jid}").json()
+    assert "expired in PayPal" in d["events"][-1]["detail"]
+    assert d["payment"]["status"] == "unpaid"                    # still owed: the customer can pay again
+    assert client.post(f"/api/track/{tracking}/pay/order").status_code == 200
+
+    asked = len([c for c in paypal.calls if c[1] == f"/v2/checkout/orders/{order}"])
+    forget_checks()
+    assert reconcile.run_once() == []                            # nothing to say the second time
+    assert len([c for c in paypal.calls if c[1] == f"/v2/checkout/orders/{order}"]) == asked  # and nothing asked
+
+
+def test_paypal_being_down_never_closes_a_live_checkout(staff, client, paypal):
+    """A 5xx is temporary. Only a 404 means the checkout is gone, so this one must survive."""
+    jid, tracking, _ = done_job(staff, client)
+    order = client.post(f"/api/track/{tracking}/pay/order").json()["order_id"]
+    paypal.failing.add(order)
+    forget_checks()
+    assert reconcile.run_once() == []
+    assert payment_status(payment_ids()[0]) == "created"         # still open, still being watched
+
+    paypal.failing.discard(order)
+    paypal.orders[order]["status"] = "APPROVED"                  # PayPal comes back; the customer had approved
+    forget_checks()
+    assert reconcile.run_once() == [f"{order}: created -> completed"]
+    assert client.get(f"/api/track/{tracking}").json()["payment"]["status"] == "paid"
 
 
 def test_schedule(staff, client, paypal):

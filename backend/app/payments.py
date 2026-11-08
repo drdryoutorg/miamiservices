@@ -124,9 +124,15 @@ def capture_order(order_id: str) -> dict:
     return parse_order(r.json())
 
 
-def get_order(order_id: str) -> dict | None:
+def get_order(order_id: str) -> tuple[dict | None, int]:
+    """PayPal's view of a checkout, with the HTTP status beside it.
+
+    The status matters: 404 means PayPal has dropped the checkout for good (it expires unapproved
+    ones), while 5xx or a rate limit is temporary and the order may still be alive. Only the caller
+    can tell those apart, so it gets both.
+    """
     r = _api("GET", f"/v2/checkout/orders/{order_id}")
-    return r.json() if r.status_code == 200 else None
+    return (r.json() if r.status_code == 200 else None), r.status_code
 
 
 def get_capture(capture_id: str) -> dict | None:
