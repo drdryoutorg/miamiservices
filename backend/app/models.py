@@ -174,6 +174,22 @@ class Payment(Base):
     refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # When we last asked PayPal for this payment's status (webhooks can be dropped; see reconcile.py).
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refunds: Mapped[list["Refund"]] = relationship(cascade="all, delete-orphan", order_by="Refund.id")
+
+
+class Refund(Base):
+    """One refund in PayPal against a payment, with PayPal's own refund id and amount. A payment can
+    have several (partial refunds). The payment's refunded/partially-refunded state is calculated from
+    the COMPLETED ones, never set by hand. Recorded once however it reaches us (webhook or check)."""
+
+    __tablename__ = "refunds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"), index=True)
+    refund_id: Mapped[str] = mapped_column(String(64), unique=True)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20))               # COMPLETED | PENDING | FAILED | CANCELLED
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # PayPal's time
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Review(Base):

@@ -1,5 +1,5 @@
 {
- "ran_at": "2026-11-08T04:32:56.751Z",
+ "ran_at": "2026-11-10T16:07:50.693Z",
  "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification. No Google or PayPal keys: arrival times came from the distance estimate, and paying itself is covered by the backend tests against a stand-in PayPal.",
  "summary": {
   "pass": 135,
@@ -350,12 +350,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC8394774 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC7940351 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC6068788"
+   "got": "Saved as EC4357975"
   },
   {
    "id": "LC7",
@@ -370,12 +370,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC3111368 expired on 2026-11-04."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC4832530 expired on 2026-11-07."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC7226951 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC7528491 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -520,7 +520,7 @@
   {
    "id": "HY3",
    "status": "pass",
-   "got": "Refused: CFC8149619 is already on file for Shama Construction. Add the technician to it instead."
+   "got": "Refused: CFC7881259 is already on file for Shama Construction. Add the technician to it instead."
   },
   {
    "id": "HY4",
@@ -535,7 +535,7 @@
   {
    "id": "HY6",
    "status": "pass",
-   "got": "Saved CACA89542"
+   "got": "Saved CACA24183"
   },
   {
    "id": "MO1",
@@ -545,12 +545,12 @@
   {
    "id": "MO2",
    "status": "pass",
-   "got": "Saved MRSR6581 and assigned"
+   "got": "Saved MRSR1974 and assigned"
   },
   {
    "id": "MO3",
    "status": "pass",
-   "got": "Saved as MRSR6596"
+   "got": "Saved as MRSR6828"
   },
   {
    "id": "MO4",
@@ -699,8 +699,8 @@
   }
  ],
  "pytest": {
-  "total": 240,
-  "passed": 240,
+  "total": 252,
+  "passed": 252,
   "tests": [
    {
     "file": "test_areas",
@@ -1529,6 +1529,16 @@
    },
    {
     "file": "test_reconcile",
+    "name": "test_a_checkout_paypal_has_dropped_is_closed_and_left_alone",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
+    "name": "test_paypal_being_down_never_closes_a_live_checkout",
+    "status": "pass"
+   },
+   {
+    "file": "test_reconcile",
     "name": "test_schedule",
     "status": "pass"
    },
@@ -1550,6 +1560,56 @@
    {
     "file": "test_reconcile",
     "name": "test_without_keys_nothing_runs",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_the_reported_case_350_then_50_then_300",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_customer_receipt_shows_the_refund",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_the_same_refund_twice_counts_once",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_refunds_with_no_webhook_get_their_real_amounts",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_check_with_paypal_now_reads_partial_refunds",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_tip_is_refunded_last",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_pending_refund_counts_once_it_completes",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_an_old_all_or_nothing_record_is_rebuilt_from_paypal",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_fully_refunded_with_no_list_is_still_settled",
+    "status": "pass"
+   },
+   {
+    "file": "test_refunds",
+    "name": "test_board_tag_and_refunded_payment_never_count_as_tips_twice",
     "status": "pass"
    },
    {

@@ -10,7 +10,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-ORDERS, PAID, CAPTURE_STATE = {}, set(), {}
+ORDERS, PAID, CAPTURE_STATE, REFUNDS = {}, set(), {}, {}
 
 
 class H(BaseHTTPRequestHandler):
@@ -30,13 +30,28 @@ class H(BaseHTTPRequestHandler):
         o = ORDERS[oid]
         return {"id": oid, "status": o["status"], "payer": {"email_address": "buyer@example.com"},
                 "purchase_units": [{**o["unit"], "payments": {"captures": [{"id": f"CAP-{oid}", "status": "COMPLETED",
-                                    "amount": o["unit"]["amount"], "custom_id": o["unit"]["custom_id"]}]}}]}
+                                    "amount": o["unit"]["amount"], "custom_id": o["unit"]["custom_id"]}],
+                                    "refunds": REFUNDS.get(oid, [])}}]}
 
     def do_POST(self):  # noqa: N802
         raw = self._body()
         if self.path.startswith("/_test/refund/"):      # test only: refund on PayPal's side, send no webhook
-            CAPTURE_STATE[self.path.rsplit("/", 1)[1]] = "REFUNDED"
-            return self._send(200, {"ok": True})
+            from urllib.parse import parse_qs, urlparse
+            u = urlparse(self.path)
+            cap = u.path.rsplit("/", 1)[1]
+            q = parse_qs(u.query)
+            oid = cap.replace("CAP-", "", 1)
+            paid = ORDERS[oid]["unit"]["amount"]["value"] if oid in ORDERS else "0"
+            value = q.get("amount", [paid])[0]
+            rid = q.get("id", [f"REF-{len(REFUNDS.get(oid, [])) + 1}"])[0]
+            refund = {"id": rid, "status": "COMPLETED", "create_time": "2026-11-08T05:00:00Z",
+                      "amount": {"currency_code": "USD", "value": value}}
+            REFUNDS.setdefault(oid, []).append(refund)
+            total = sum(float(r["amount"]["value"]) for r in REFUNDS[oid])
+            CAPTURE_STATE[cap] = "REFUNDED" if total >= float(paid) - 0.001 else "PARTIALLY_REFUNDED"
+            return self._send(200, refund)
+        if self.path == "/v1/notifications/verify-webhook-signature":
+            return self._send(200, {"verification_status": "SUCCESS"})
         if self.path == "/v1/oauth2/token":
             user = base64.b64decode(self.headers.get("Authorization", "Basic ").split(" ")[1] or b"").decode()
             if user != "fake-client:fake-secret":

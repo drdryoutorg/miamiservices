@@ -270,10 +270,23 @@ def _handle_webhook(event: dict) -> None:
                     "custom_id": res.get("custom_id"), "payer_email": None,
                 }, actor="PayPal")
         elif kind in ("PAYMENT.CAPTURE.REFUNDED", "PAYMENT.CAPTURE.REVERSED"):
-            capture_id = res.get("id") if kind.endswith("REVERSED") else next(
-                (l["href"].rstrip("/").rsplit("/", 1)[-1] for l in res.get("links", []) if l.get("rel") == "up"), None)
-            if capture_id:
-                billing.apply_refund(db, capture_id)
+            # The resource is the refund itself: its own id, amount and status; its "up" link is the capture.
+            up = next((l["href"].rstrip("/").rsplit("/", 1)[-1] for l in res.get("links", []) if l.get("rel") == "up"), None)
+            capture_id = up or res.get("id")
+            pay = db.scalar(select(Payment).where(Payment.capture_id == capture_id)) if capture_id else None
+            if pay:
+                amount = (res.get("amount") or {}).get("value")
+                cents = payments.cents(amount) if amount else billing.net_cents(pay)      # a reversal may carry no amount
+                refund_id = res.get("id") if up and res.get("id") else f"reversal-{capture_id}"
+                at = None
+                if res.get("create_time"):
+                    from datetime import datetime
+                    try:
+                        at = datetime.fromisoformat(res["create_time"].replace("Z", "+00:00"))
+                    except ValueError:
+                        at = None
+                if billing.record_refund(db, pay, refund_id, cents, res.get("status") or "COMPLETED", at, actor="PayPal"):
+                    db.commit()
         elif kind == "PAYMENT.CAPTURE.DENIED":
             pay = db.scalar(select(Payment).where(Payment.capture_id == res.get("id")))
             if pay and pay.status != "failed":

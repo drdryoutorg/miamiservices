@@ -60,7 +60,9 @@ function RowEnd({ job, now, onAssign, onDelete, canDelete }) {
   }
   return (
     <div className="flex items-center gap-2">
-      {job.paid && <span className="rounded-md bg-st-done/10 px-1.5 py-0.5 text-xs font-semibold text-st-done">Paid</span>}
+      {job.paid && !job.refund && <span className="rounded-md bg-st-done/10 px-1.5 py-0.5 text-xs font-semibold text-st-done">Paid</span>}
+      {job.refund === "partial" && <span className="rounded-md bg-st-arrived/10 px-1.5 py-0.5 text-xs font-semibold text-st-arrived">Part refunded</span>}
+      {job.refund === "full" && <span className="rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-xs font-semibold text-muted">Refunded</span>}
       <StatusPill status={job.status} />
     </div>
   );

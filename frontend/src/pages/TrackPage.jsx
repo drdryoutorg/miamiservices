@@ -258,11 +258,16 @@ function PaySection({ token, payment, paypalId, lang, t, onPaid, techName }) {
   const receipt = payment.status === "paid" && (
     <section className="mt-6 flex items-center gap-3 rounded-xl border border-st-done/30 bg-st-done/[0.07] p-4" aria-label={t("pay_title")}>
       <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-st-done/15 text-st-done"><Check size={22} /></span>
-      <p className="text-[17px] font-semibold">
-        {payment.tip_paid_cents
-          ? t("receipt", { total: usd(payment.paid_total_cents), service: usd(payment.amount_cents), tip: usd(payment.tip_paid_cents) })
-          : t("paid", { amount })}
-      </p>
+      <div>
+        <p className="text-[17px] font-semibold">
+          {payment.tip_cents && !payment.refunded_cents
+            ? t("receipt", { total: usd(payment.paid_total_cents), service: usd(payment.amount_cents), tip: usd(payment.tip_paid_cents) })
+            : t("paid", { amount })}
+        </p>
+        {payment.refunded_cents > 0 && (
+          <p className="text-[15px] text-muted">{t("refunded_note", { amount: usd(payment.refunded_cents), left: usd(payment.paid_total_cents) })}</p>
+        )}
+      </div>
     </section>
   );
   if (payment.status === "no_price" && !due) return null;

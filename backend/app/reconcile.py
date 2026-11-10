@@ -31,7 +31,7 @@ from sqlalchemy import or_, select, text
 from . import billing, payments
 from .db import SessionLocal
 from .jobs import log
-from .models import Job, Payment, utcnow
+from .models import Job, Payment, Refund, utcnow
 
 logger = logging.getLogger("reconcile")
 
@@ -52,6 +52,8 @@ def due(db, now=None, limit: int = 200) -> list[int]:
     now = now or utcnow()
     rows = db.execute(select(Payment.id, Payment.status, Payment.created_at, Payment.completed_at, Payment.checked_at).where(
         or_(Payment.status.in_(("completed", "pending", "partially_refunded")),
+            # refunded, but with no refund details yet (recorded before refunds were itemized) or one still pending
+            (Payment.status == "refunded") & (~Payment.refunds.any(Refund.status == "COMPLETED") | Payment.refunds.any(Refund.status == "PENDING")),
             (Payment.status == "created") & (Payment.created_at > now - CREATED_WINDOW)))).all()
     out = []
     for pid, status, created, completed, checked in rows:
@@ -76,10 +78,15 @@ def check_payment(payment_id: int) -> str | None:
         db.commit()                                 # nothing open while we talk to PayPal
     change = None
     try:
-        if status in ("completed", "pending", "partially_refunded") and capture_id:
+        if status in ("completed", "pending", "partially_refunded", "refunded") and capture_id:
             cap = payments.get_capture(capture_id)
             if cap:
-                change = _apply_capture_status(payment_id, capture_id, cap.get("status"))
+                state = cap.get("status")
+                refunds = None
+                if state in ("REFUNDED", "PARTIALLY_REFUNDED"):
+                    order, _ = payments.get_order(order_id)     # its details list every refund (id, amount)
+                    refunds = billing.refunds_in_order(order) if order else None
+                change = _apply_capture_status(payment_id, capture_id, state, refunds)
         elif status == "created" and order_id and utcnow() - created <= CREATED_WINDOW:
             order, http_status = payments.get_order(order_id)
             state = (order or {}).get("status")
@@ -125,23 +132,30 @@ def _set_status(payment_id: int, status: str, note: str) -> str | None:
         return f"payment {payment_id}: {before} -> {status}"
 
 
-def _apply_capture_status(payment_id: int, capture_id: str, state: str | None) -> str | None:
+def _apply_capture_status(payment_id: int, capture_id: str, state: str | None, refunds: list[dict] | None = None) -> str | None:
     with SessionLocal() as db:
         pay = db.get(Payment, payment_id)
         if not pay:
             return None
         job = db.get(Job, pay.job_id)
         money = payments.money(pay.amount_cents)
-        if state == "REFUNDED" and pay.status != "refunded":
-            billing.apply_refund(db, capture_id, actor="PayPal (check)")
-            return f"{capture_id}: refunded"
-        if state == "PARTIALLY_REFUNDED" and pay.status != "partially_refunded":
-            pay.status = "partially_refunded"
-            log(job, "PayPal (check)", "payment",
-                f"Part of the ${money} payment was refunded in PayPal (transaction {capture_id}). "
-                f"Check the amount in PayPal before paying out the tip.")
+        if state in ("REFUNDED", "PARTIALLY_REFUNDED"):
+            before = (pay.status, billing.refunded_cents(pay))
+            if refunds:                                  # PayPal's list: each refund with its own id and amount
+                billing.sync_refunds(db, pay, refunds, actor="PayPal (check)")
+            elif state == "REFUNDED" and billing.net_cents(pay) > 0:
+                # PayPal says fully refunded but gave no list (rare): record what's left as one refund.
+                billing.record_refund(db, pay, f"{capture_id}-unlisted", billing.net_cents(pay), "COMPLETED", None, "PayPal (check)")
+            elif state == "PARTIALLY_REFUNDED" and not pay.refunds and pay.status != "partially_refunded":
+                pay.status = "partially_refunded"
+                log(job, "PayPal (check)", "payment",
+                    f"Part of the ${money} payment was refunded in PayPal (transaction {capture_id}), but PayPal didn't "
+                    f"list the amount. Check it in PayPal before paying out the tip.")
             db.commit()
-            return f"{capture_id}: partially refunded"
+            after = (pay.status, billing.refunded_cents(pay))
+            if after != before:
+                return f"{capture_id}: {after[0].replace('_', ' ')}, ${payments.money(after[1])} refunded"
+            return None
         if state == "COMPLETED" and pay.status == "pending":
             pay.status, pay.completed_at = "completed", utcnow()
             log(job, "PayPal (check)", "payment", f"The pending PayPal payment of ${money} has cleared (transaction {capture_id}).")

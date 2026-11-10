@@ -87,7 +87,7 @@ def test_full_payment(staff, client, paypal):
     jid, tracking, code = done_job(staff, client)
     t = client.get(f"/api/track/{tracking}").json()["payment"]
     assert t == {"amount_cents": 250000, "currency": "USD", "status": "unpaid", "paid_at": None, "can_pay": True,
-                 "tip_cents": 0, "tip_paid_cents": 0, "paid_total_cents": 0,
+                 "tip_cents": 0, "tip_paid_cents": 0, "paid_total_cents": 0, "refunded_cents": 0,
                  "due": {"kind": "service", "service": 250000, "tip": 0, "total": 250000}}
     r = pay(client, tracking)
     assert r.status_code == 200 and r.json()["status"] == "paid" and r.json()["can_pay"] is False

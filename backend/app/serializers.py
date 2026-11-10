@@ -139,7 +139,9 @@ def job_out(j: Job) -> dict:
         "auto_assigned": j.auto_assigned,
         "auto_hold": j.auto_hold,
         "dispatch_note": j.dispatch_note,
-        "paid": any(p.status == "completed" for p in j.payments),
+        "paid": any(p.kind in ("service", "service_tip") and p.status in ("completed", "partially_refunded") for p in j.payments),
+        "refund": ("partial" if any(p.status == "partially_refunded" for p in j.payments)
+                   else "full" if any(p.status == "refunded" for p in j.payments) else None),
         "area": job_area(j),
         "technician": job_tech(j),
         "tracking_url": tracking_url(j),

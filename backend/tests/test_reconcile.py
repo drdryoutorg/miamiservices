@@ -101,7 +101,7 @@ def test_refund_without_any_webhook_is_caught(staff, client, paypal):
     assert client.get(f"/api/tech/{tech['link'].rsplit('/', 1)[1]}").json()["tips"]["earned_cents"] == 2000
     paypal.capture_state[cap] = "REFUNDED"                       # refunded through PayPal's API: no event sent
     forget_checks()
-    assert reconcile.run_once() == [f"{cap}: refunded"]
+    assert reconcile.run_once() == [f"{cap}: refunded, $2520.00 refunded"]
     d = staff.get(f"/api/jobs/{jid}").json()
     assert d["payment"]["status"] == "refunded"
     assert any(e["actor"] == "PayPal (check)" and "Refunded" in e["detail"] for e in d["events"])
@@ -257,7 +257,7 @@ def test_only_one_checker_at_a_time(staff, client, paypal):
         other.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reconcile.LOCK})
         assert reconcile.run_once() == []                        # someone else is checking: skip
         other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reconcile.LOCK})
-    assert reconcile.run_once() == [f"{cap}: refunded"]
+    assert reconcile.run_once() == [f"{cap}: refunded, $2500.00 refunded"]
 
 
 def test_the_lock_is_always_released(staff, client, paypal):

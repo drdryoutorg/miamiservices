@@ -52,10 +52,27 @@ function PaymentBlock({ job, busy, act }) {
           </p>
         )}
         {p.status === "pending" && <p className="text-[15px] font-semibold text-st-arrived">PayPal payment pending</p>}
-        {p.status === "refunded" && <p className="text-[15px] font-semibold text-muted">Refunded in PayPal</p>}
-        {p.attempts.some((a) => a.status === "partially_refunded") && (
-          <p className="text-[15px] font-semibold text-st-arrived">Partly refunded in PayPal: check the amount there</p>
-        )}
+        {p.attempts.filter((a) => a.refunded_cents > 0 || a.status === "partially_refunded").map((a) => (
+          <div key={a.order_id} className="mt-2 rounded-lg border border-line px-3 py-2">
+            {a.status === "refunded" ? (
+              <p className="text-[15px] font-semibold text-muted">Refunded in PayPal: {usd(a.refunded_cents)}{a.refunds?.length > 1 ? ` in ${a.refunds.length} refunds` : ""}</p>
+            ) : a.refunded_cents > 0 ? (
+              <p className="text-[15px] font-semibold text-st-arrived">Partly refunded in PayPal: {usd(a.refunded_cents)} refunded, {usd(a.net_cents)} still paid</p>
+            ) : (
+              <p className="text-[15px] font-semibold text-st-arrived">Partly refunded in PayPal: PayPal didn't list the amount, check it there</p>
+            )}
+            {a.tip_refunded_cents > 0 && <p className="text-sm text-muted">{usd(a.tip_refunded_cents)} of it came from the tip.</p>}
+            {!!a.refunds?.length && (
+              <ul className="mt-1 space-y-0.5 text-xs text-muted">
+                {a.refunds.map((r) => (
+                  <li key={r.refund_id} className="break-all">
+                    {usd(r.amount_cents)} {r.status === "COMPLETED" ? "refunded" : r.status.toLowerCase()}, {dateTimeOf(r.refunded_at)} (refund {r.refund_id})
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
         {(p.status === "unpaid" || p.status === "no_price") && (
           <p className="text-sm text-muted">{job.status === "done" ? "Not paid yet. The customer can pay on their tracking page." : "The customer can pay on their tracking page once the job is done."}</p>
         )}

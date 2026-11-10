@@ -380,11 +380,18 @@ Refunds and late changes reach the app three ways, so a dropped webhook can neve
 | **On view** | Opening a job (or the customer's tracking page) re-checks its payments in the background | Seconds |
 | **paypal-sync service** | `python -m app.cli reconcile-payments --loop 60`: every minute for payments up to 7 days old, every 10 minutes up to 30 days, every 6 hours up to 180 days (PayPal's refund window) | ≤ 1 minute |
 
-A check can record: a **full refund** (job Refunded, tip taken back), a **partial refund** (flagged on the job), a
-**pending payment that cleared**, a **declined/failed** payment (no longer counted as paid), and an **abandoned
-checkout** the customer approved in PayPal before closing the page (the capture they approved is finished). Every
-change is logged on the job as "PayPal (check)". The job panel shows when payments were last checked and has
-**Check with PayPal now**.
+**Refunds are itemized.** Each PayPal refund is stored on its own (`refunds` table) with PayPal's refund ID, amount and
+status, and counted once however it arrives (webhook, scheduled check, or **Check with PayPal now**; without a webhook
+the check reads PayPal's refund list from the order details). The payment's state is calculated from its completed
+refunds: **partly refunded** ("$50.00 refunded, $300.00 still paid") or **refunded** ("$350.00 in 2 refunds"). Each
+refund gets its own activity entry with its refund ID. Pending refunds count once they complete. Refunds come out of
+the service first and the tip last, so a partial refund leaves the technician's tip alone unless it goes beyond the
+service amount. Payments marked refunded before refunds were itemized are re-read from PayPal once and rebuilt.
+
+A check can also record: a **pending payment that cleared**, a **declined/failed** payment (no longer counted as paid),
+an **abandoned checkout** the customer approved in PayPal before closing the page (the capture they approved is
+finished), and a checkout PayPal voided or expired (closed, so the job stays payable). Every change is logged on the
+job as "PayPal (check)". The job panel shows when payments were last checked and has **Check with PayPal now**.
 
 - Run one pass by hand: `docker compose exec api python -m app.cli reconcile-payments` ("Everything matches PayPal."
   or what it corrected). Logs: `docker compose logs paypal-sync`.
