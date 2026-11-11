@@ -54,12 +54,26 @@ def tip_paid_cents(job: Job) -> int:
     return sum(tip_kept_cents(p) for p in job.payments if p.status in COUNTED)
 
 
+def tip_charged_cents(job: Job) -> int:
+    """Tip already charged, whether the technician kept it or it was later refunded. A refunded tip is
+    settled, never asked for again."""
+    return sum(p.tip_cents or 0 for p in job.payments if p.status in COUNTED + ("refunded",))
+
+
 def tip_due(job: Job) -> int:
-    return max(0, (job.tip_cents or 0) - tip_paid_cents(job))
+    return max(0, (job.tip_cents or 0) - tip_charged_cents(job))
+
+
+def closed_by_refund(job: Job) -> bool:
+    """Ernesto's rule: once the service payment is fully refunded, the job is closed. No new payment on
+    it; if the customer wants the service again, a new job is opened."""
+    return any(p.kind in SERVICE_KINDS and p.status == "refunded" for p in job.payments)
 
 
 def next_charge(job: Job) -> dict | None:
-    """What the customer's next PayPal payment is for, or None if nothing is owed."""
+    """What the customer's next PayPal payment is for, or None if nothing is owed (or the job is closed)."""
+    if closed_by_refund(job):
+        return None
     tip = tip_due(job)
     if not _service_payment(job):
         service = amount_due(job)
@@ -102,6 +116,7 @@ def view(job: Job) -> dict:
         "tip_paid_cents": tip_paid_cents(job),
         "paid_total_cents": paid_total,
         "refunded_cents": refunded_total,
+        "closed": closed_by_refund(job),
         "due": due,
         "can_pay": bool(due) and payments.enabled(),
     }

@@ -532,7 +532,7 @@ function payView(j) {
   return { amount_cents: paid ? paid.amount_cents - (paid.tip_cents || 0) : amountDue(j), currency: "USD", status: payStatus(j),
     paid_at: paid?.completed_at ?? null, tip_cents: j.tip_cents || 0, tip_paid_cents: tipPaid(j),
     paid_total_cents: (j.payments || []).filter((p) => COUNTED.includes(p.status)).reduce((a, p) => a + p.amount_cents, 0),
-    refunded_cents: 0,
+    refunded_cents: 0, closed: false,
     due, can_pay: !!due };
 }
 const payStaff = (j) => ({ ...payView(j), amount_source: j.amount_cents != null ? "job" : "service",

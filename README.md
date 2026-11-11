@@ -388,6 +388,11 @@ refund gets its own activity entry with its refund ID. Pending refunds count onc
 the service first and the tip last, so a partial refund leaves the technician's tip alone unless it goes beyond the
 service amount. Payments marked refunded before refunds were itemized are re-read from PayPal once and rebuilt.
 
+**A fully refunded job is closed** (Ernesto's rule): no new payment on it, from any route (the customer's page, an old
+checkout started before the refund, or the background check finishing an approved checkout), no tip, and no amount
+change. If the customer wants the service again, open a new job. A partial refund leaves the job paid. A refunded tip
+is settled, so the customer is never asked to pay it again.
+
 A check can also record: a **pending payment that cleared**, a **declined/failed** payment (no longer counted as paid),
 an **abandoned checkout** the customer approved in PayPal before closing the page (the capture they approved is
 finished), and a checkout PayPal voided or expired (closed, so the job stays payable). Every change is logged on the

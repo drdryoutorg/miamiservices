@@ -90,7 +90,10 @@ def check_payment(payment_id: int) -> str | None:
         elif status == "created" and order_id and utcnow() - created <= CREATED_WINDOW:
             order, http_status = payments.get_order(order_id)
             state = (order or {}).get("status")
-            if state == "APPROVED":                 # approved in PayPal, page closed before our capture
+            if state == "APPROVED" and _job_closed(payment_id):
+                change = _set_status(payment_id, "failed",
+                                     "A PayPal checkout wasn't completed: the job was closed after a full refund.")
+            elif state == "APPROVED":                 # approved in PayPal, page closed before our capture
                 result = payments.capture_order(order_id)
                 change = _record(order_id, result)
             elif state == "COMPLETED":              # captured, but we never heard back
@@ -110,6 +113,14 @@ def check_payment(payment_id: int) -> str | None:
             pay.checked_at = utcnow()
             db.commit()
     return change
+
+
+def _job_closed(payment_id: int) -> bool:
+    with SessionLocal() as db:
+        pay = db.get(Payment, payment_id)
+        closed = bool(pay) and billing.closed_by_refund(db.get(Job, pay.job_id))
+        db.commit()
+        return closed
 
 
 def _record(order_id: str, result: dict) -> str | None:

@@ -91,7 +91,7 @@ function TechCard({ tech, data, t, lang }) {
 
 // Feature 2: the rating card appears by itself when the job is done, and waits there until it's sent.
 // Stars, then quick tags (good ones for 4-5 stars, problem ones for 1-3), an optional comment, one Submit.
-function RatingCard({ token, review, tech, t, onDone }) {
+function RatingCard({ token, review, tech, t, onDone, noTip = false }) {
   const [stars, setStars] = useState(0);
   const [tags, setTags] = useState([]);
   const [comment, setComment] = useState("");
@@ -146,7 +146,7 @@ function RatingCard({ token, review, tech, t, onDone }) {
           placeholder={t("rate_comment")} aria-label={t("rate_comment")}
           className="mt-3 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-base focus:border-tide focus:outline-none focus:ring-[3px] focus:ring-tide/20" />
       )}
-      {stars > 0 && (
+      {stars > 0 && !noTip && (
         <div className="mt-4 border-t border-line pt-4">
           <p className="text-[15px] font-semibold">{t("tip_title", { name })}</p>
           <p className="text-sm text-muted">{t("tip_note", { name })}</p>
@@ -274,6 +274,14 @@ function PaySection({ token, payment, paypalId, lang, t, onPaid, techName }) {
   if (payment.status === "pending") {
     return <p className="mt-6 rounded-xl border border-line bg-surface p-4 text-[15px]">{t("pay_pending", { amount })}</p>;
   }
+  if (payment.closed) {
+    return (
+      <section className="mt-6 rounded-xl border border-line bg-surface p-4" aria-label={t("pay_title")}>
+        <p className="text-[17px] font-semibold">{t("pay_closed", { amount: usd(payment.refunded_cents) })}</p>
+        <p className="mt-1 text-[15px] text-muted">{t("pay_closed_note")}</p>
+      </section>
+    );
+  }
   if (!due) return receipt || null;
   const tipOnly = due.kind === "tip";
   return (
@@ -379,7 +387,7 @@ export default function TrackPage({ token }) {
             {data.status === "cancelled" && <p className="mt-3 text-lg text-muted">{t("sub_cancelled")}</p>}
 
             {data.status === "done" && data.review && (
-              <RatingCard token={token} review={data.review} tech={tech} t={t} onDone={load} />
+              <RatingCard token={token} review={data.review} tech={tech} t={t} onDone={load} noTip={!!data.payment?.closed} />
             )}
 
             {data.status === "done" && data.payment && (

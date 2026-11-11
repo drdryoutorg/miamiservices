@@ -47,7 +47,7 @@ def paypal(monkeypatch):
     return fake
 
 
-def paid_job(staff, client, service="plumbing", tip=0):
+def paid_job(staff, client, service="plumbing", tip=0, pay=True):
     tech = make_tech(staff, "Jose Perez", trades=("plumbing", "water"), phone="305 234 5671")
     add_license(staff, tech["id"], trade="plumbing", number="CFC1431122")
     job = make_request(client, service=service)
@@ -58,6 +58,8 @@ def paid_job(staff, client, service="plumbing", tip=0):
         client.post(f"/api/tech/{token}/jobs/{jid}/status", json={"status": st})
     if tip:
         client.post(f"/api/track/{job['tracking_token']}/review", json={"stars": 5, "tags": [], "comment": "", "tip_cents": tip})
+    if not pay:
+        return jid, job["tracking_token"], None, tech
     order = client.post(f"/api/track/{job['tracking_token']}/pay/order").json()["order_id"]
     client.post(f"/api/track/{job['tracking_token']}/pay/capture", json={"order_id": order})
     return jid, job["tracking_token"], order, tech

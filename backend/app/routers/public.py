@@ -192,6 +192,8 @@ def pay_order(token: str, request: Request, db: Session = Depends(get_db)):
     job = _job_by_token(db, token)
     if job.status != "done":
         raise HTTPException(status_code=409, detail="You can pay once the job is done.")
+    if billing.closed_by_refund(job):
+        raise HTTPException(status_code=409, detail="This job's payment was refunded, so the job is closed. If you need the service again, please send a new request or call us.")
     charge = billing.next_charge(job)
     if not charge:
         if billing.status(job) in ("paid", "pending"):
@@ -226,6 +228,13 @@ def pay_capture(token: str, data: CaptureIn, db: Session = Depends(get_db)):
     pay = db.scalar(select(Payment).where(Payment.order_id == data.order_id, Payment.job_id == job.id))
     if not pay:
         raise HTTPException(status_code=404, detail="We couldn't find this payment.")
+    if pay.status == "created" and billing.closed_by_refund(job):
+        # A checkout started before the refund (e.g. an old tab): don't take money on a closed job.
+        from ..jobs import log
+        pay.status = "failed"
+        log(job, "Customer (PayPal)", "payment_problem", "A PayPal checkout wasn't completed: the job was closed after a full refund.")
+        db.commit()
+        raise HTTPException(status_code=409, detail="This job's payment was refunded, so the job is closed. If you need the service again, please send a new request or call us.")
     if pay.status not in ("completed", "pending"):
         order_id = pay.order_id
         db.commit()  # done with the database before talking to PayPal
@@ -346,6 +355,8 @@ def rate_job(token: str, data: ReviewIn, request: Request, bg: BackgroundTasks, 
     tags = list(dict.fromkeys(data.tags))
     if any(t not in allowed for t in tags):
         raise HTTPException(status_code=422, detail="Unknown tag.")
+    if data.tip_cents and billing.closed_by_refund(job):
+        raise HTTPException(status_code=409, detail="Tips can't be added: this job's payment was refunded and the job is closed.")
     review = Review(job_id=job.id, technician_id=job.technician_id, technician_name=job.technician_name,
                     stars=data.stars, tags=tags, comment=data.comment.strip())
     db.add(review)

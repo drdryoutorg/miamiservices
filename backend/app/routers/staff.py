@@ -824,8 +824,10 @@ def set_amount(job_id: int, data: AmountIn, user: User = Depends(current_user), 
     """Change what the customer pays for this job (or go back to the service's fixed price)."""
     from .. import billing, payments
     job = get_job(db, job_id)
+    if billing.closed_by_refund(job):
+        raise HTTPException(status_code=409, detail="This job was fully refunded and is closed. Open a new job to charge again.")
     if billing.status(job) in ("paid", "pending"):
-        raise HTTPException(status_code=409, detail="This job is already paid. Refund it in PayPal to change the amount.")
+        raise HTTPException(status_code=409, detail="This job is already paid. To charge a different amount, refund it in PayPal and open a new job.")
     before = billing.amount_due(job)
     job.amount_cents = int(data.amount_usd * 100) if data.amount_usd is not None else None
     after = billing.amount_due(job)

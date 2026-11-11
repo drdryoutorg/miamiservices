@@ -1,5 +1,5 @@
 {
- "ran_at": "2026-11-10T16:07:50.693Z",
+ "ran_at": "2026-11-11T01:02:29.833Z",
  "notes": "Real FastAPI server and PostgreSQL 16 in a sandbox, with ALLOW_TEST_PHONES on (tests use fictional 555-01xx numbers). The US Census lookup was answered by scripts/fake-census.py, and the DBPR mirror was empty (census.gov and DBPR aren't reachable from the sandbox), so licenses were checked on format and owner verification. No Google or PayPal keys: arrival times came from the distance estimate, and paying itself is covered by the backend tests against a stand-in PayPal.",
  "summary": {
   "pass": 135,
@@ -350,12 +350,12 @@
   {
    "id": "LC5",
    "status": "pass",
-   "got": "Refused: License EC7940351 is already on record for Tech LC5-1. One license belongs to one person."
+   "got": "Refused: License EC3096856 is already on record for Tech LC5-1. One license belongs to one person."
   },
   {
    "id": "LC6",
    "status": "pass",
-   "got": "Saved as EC4357975"
+   "got": "Saved as EC5669479"
   },
   {
    "id": "LC7",
@@ -370,12 +370,12 @@
   {
    "id": "LC9",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC4832530 expired on 2026-11-07."
+   "got": "Refused: Blocked: Tech LC9-1's Florida Electrical license EC2390883 expired on 2026-11-07."
   },
   {
    "id": "LC10",
    "status": "pass",
-   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC7528491 hasn't been verified on DBPR yet. The owner must verify it first."
+   "got": "Refused: Blocked: Tech LC10-1's Florida Electrical license EC8342691 hasn't been verified on DBPR yet. The owner must verify it first."
   },
   {
    "id": "LC11",
@@ -520,7 +520,7 @@
   {
    "id": "HY3",
    "status": "pass",
-   "got": "Refused: CFC7881259 is already on file for Shama Construction. Add the technician to it instead."
+   "got": "Refused: CFC3141396 is already on file for Shama Construction. Add the technician to it instead."
   },
   {
    "id": "HY4",
@@ -535,7 +535,7 @@
   {
    "id": "HY6",
    "status": "pass",
-   "got": "Saved CACA24183"
+   "got": "Saved CACA31952"
   },
   {
    "id": "MO1",
@@ -545,12 +545,12 @@
   {
    "id": "MO2",
    "status": "pass",
-   "got": "Saved MRSR1974 and assigned"
+   "got": "Saved MRSR9749 and assigned"
   },
   {
    "id": "MO3",
    "status": "pass",
-   "got": "Saved as MRSR6828"
+   "got": "Saved as MRSR3789"
   },
   {
    "id": "MO4",
@@ -699,8 +699,8 @@
   }
  ],
  "pytest": {
-  "total": 252,
-  "passed": 252,
+  "total": 260,
+  "passed": 260,
   "tests": [
    {
     "file": "test_areas",
@@ -815,6 +815,46 @@
    {
     "file": "test_areas",
     "name": "test_jobs_carry_their_county",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_fully_refunded_job_is_closed",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_closed_after_two_partial_refunds_too",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_partial_refund_keeps_the_job_paid_not_closed",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_an_old_checkout_cannot_charge_a_closed_job",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_the_background_check_wont_finish_an_old_checkout_either",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_no_tip_on_a_closed_job",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_a_refunded_tip_is_never_asked_for_again",
+    "status": "pass"
+   },
+   {
+    "file": "test_closed_after_refund",
+    "name": "test_tip_paid_separately_then_refunded_is_not_asked_again",
     "status": "pass"
    },
    {

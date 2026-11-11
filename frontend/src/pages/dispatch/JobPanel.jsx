@@ -23,7 +23,7 @@ function PaymentBlock({ job, busy, act }) {
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-2xl font-bold tabular-nums">{p.amount_cents ? usd(p.amount_cents) : "No price"}</p>
-        {!done && !editing && (
+        {!done && !p.closed && !editing && (
           <button className="text-sm font-semibold text-tide" onClick={() => { setValue(p.amount_cents ? (p.amount_cents / 100).toFixed(2) : ""); setEditing(true); }}>Change amount</button>
         )}
       </div>
@@ -52,6 +52,9 @@ function PaymentBlock({ job, busy, act }) {
           </p>
         )}
         {p.status === "pending" && <p className="text-[15px] font-semibold text-st-arrived">PayPal payment pending</p>}
+        {p.closed && (
+          <p className="text-[15px] font-semibold">Fully refunded: this job is closed. Open a new job if the customer needs the service again.</p>
+        )}
         {p.attempts.filter((a) => a.refunded_cents > 0 || a.status === "partially_refunded").map((a) => (
           <div key={a.order_id} className="mt-2 rounded-lg border border-line px-3 py-2">
             {a.status === "refunded" ? (
