@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { Button, ErrorNote, Field, Input, Spinner, Wordmark } from "../../components/ui";
 import { DEMO } from "../../lib/router";
@@ -66,6 +66,13 @@ export default function Dispatch() {
     api.me().then(setUser).catch(() => setUser(null));
   }, []);
 
+  // On a phone the sections scroll sideways, so keep the one you're on in view. This has to sit
+  // above the early returns below: hooks must run in the same order on every render.
+  const navRef = useRef(null);
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [tab]);
+
   if (user === undefined) return <div className="flex min-h-screen items-center justify-center text-muted"><Spinner /></div>;
   if (!user) return <Login onDone={setUser} />;
 
@@ -77,7 +84,7 @@ export default function Dispatch() {
 
   const navItem = (id, label, count = 0, countLabel = "") => (
     <button onClick={() => setTab(id)} aria-current={tab === id ? "page" : undefined}
-      className={`-mb-px flex h-16 items-center border-b-2 px-1 text-[15px] font-semibold transition-colors duration-150 ${
+      className={`-mb-px flex h-12 shrink-0 items-center whitespace-nowrap border-b-2 px-1 text-[15px] font-semibold transition-colors duration-150 lg:h-16 ${
         tab === id ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}>
       {label}
       {count > 0 && <span className="ml-1.5 min-w-[1.25rem] rounded-full bg-flare px-1.5 text-center text-xs font-bold leading-5 text-white" aria-label={`${count} ${countLabel}`}>{count}</span>}
@@ -87,26 +94,32 @@ export default function Dispatch() {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur" style={{ top: "env(safe-area-inset-top, 0px)" }}>
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:gap-10 sm:px-6">
-          <Wordmark className="hidden sm:inline-flex" />
-          <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" className="sm:hidden">
-            <rect width="32" height="32" rx="7" fill="#D92D20" />
-            <path d="M7 17h4.5l2.2-6.5 3.3 12 2.2-5.5H25" stroke="white" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <nav className="flex gap-6" aria-label="Sections">
-            {navItem("jobs", "Jobs")}
-            {navItem("map", "Map")}
-            {navItem("techs", "Technicians")}
-            {navItem("reviews", "Reviews", needsCall, "need a call")}
-            {user.role === "owner" && navItem("signals", "Signals", signals, "to review")}
-          </nav>
-          <div className="ml-auto flex items-center gap-3">
+        {/* A phone can't fit the brand, five sections and Sign out on one line, so there it is two
+            rows: brand and Sign out, then the sections on a row of their own that scrolls sideways
+            if it has to. From lg up it is the single row it has always been: below that the wordmark,
+            five sections, the name and Sign out need about 790px and do not fit. */}
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 px-4 sm:px-6 lg:flex-nowrap lg:gap-x-10">
+          <div className="flex h-14 shrink-0 items-center lg:order-1 lg:h-16">
+            <Wordmark className="hidden sm:inline-flex" />
+            <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" className="sm:hidden">
+              <rect width="32" height="32" rx="7" fill="#D92D20" />
+              <path d="M7 17h4.5l2.2-6.5 3.3 12 2.2-5.5H25" stroke="white" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <div className="ml-auto flex h-14 shrink-0 items-center gap-3 lg:order-3 lg:h-16">
             <div className="hidden text-right leading-tight md:block">
               <p className="text-sm font-semibold">{user.name}</p>
               <p className="text-xs text-muted">{user.role === "owner" ? "Owner" : "Coordinator"}</p>
             </div>
             <Button variant="secondary" size="sm" onClick={logout}>Sign out</Button>
           </div>
+          <nav ref={navRef} className="no-scrollbar order-last flex w-full items-center gap-6 overflow-x-auto lg:order-2 lg:w-auto lg:overflow-x-visible" aria-label="Sections">
+            {navItem("jobs", "Jobs")}
+            {navItem("map", "Map")}
+            {navItem("techs", "Technicians")}
+            {navItem("reviews", "Reviews", needsCall, "need a call")}
+            {user.role === "owner" && navItem("signals", "Signals", signals, "to review")}
+          </nav>
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
