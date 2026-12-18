@@ -15,9 +15,9 @@ from ..models import ACTIVE_ASSIGNED, Job, Technician, utcnow
 from .. import push
 from .. import location
 from ..ratelimit import limit
-from .. import billing, dispatch, reviews
+from .. import billing, dispatch, pairing, reviews
 from ..models import AuditLog, Favorite
-from ..schemas import AvailabilityIn, LocationIn, PushEndpointIn, PushSubIn, TechStatusIn
+from ..schemas import AvailabilityIn, LocationIn, PairIn, PushEndpointIn, PushSubIn, TechStatusIn
 from ..serializers import iso, photo_url, service_out
 
 router = APIRouter(prefix="/api/tech", tags=["technician"])
@@ -28,6 +28,22 @@ def tech_from_token(token: str, db: Session) -> Technician:
     if not tech or not tech.active:
         raise HTTPException(status_code=404, detail="This link is no longer active. Ask dispatch for a new one.")
     return tech
+
+
+@router.post("/pair")
+def pair(data: PairIn, request: Request, db: Session = Depends(get_db)):
+    """Trade a one-time setup code for the technician's private token, which the app then keeps.
+
+    The code is short because someone reads it down a phone line, so the rate limit is what makes
+    guessing hopeless rather than the length of the code. Every failure answers the same way: a
+    caller learns whether the code they hold works, and nothing else.
+    """
+    limit(request, "pair", 10, 600, "Too many tries. Ask dispatch for a new code.")
+    tech = pairing.redeem(db, data.code)
+    if not tech:
+        raise HTTPException(status_code=404, detail="That code is wrong or has expired. Ask dispatch for a new one.")
+    db.commit()
+    return {"token": tech.access_token, "name": tech.name}
 
 
 def tech_job(j: Job) -> dict:

@@ -191,7 +191,7 @@ function CardForm({ onSave, onCancel, busy }) {
 const ACTION_LABEL = {
   coverage_added: "Covered by a company", coverage_removed: "Company coverage removed",
   card_added: "Journeyman card added", card_removed: "Journeyman card removed", license_unverified: "License unverified",
-  tech_added: "Added", tech_changed: "Changed", photo: "Photo", link: "Link",
+  tech_added: "Added", tech_changed: "Changed", photo: "Photo", link: "Link", pairing: "App setup code",
   license_added: "License added", license_changed: "License changed", license_verified: "License verified", license_removed: "License removed",
 };
 
@@ -254,6 +254,7 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [setupCode, setSetupCode] = useState(null);   // { code, minutes } while it's on screen
   const [deleting, setDeleting] = useState(false);
   const [coverMode, setCoverMode] = useState(null); // null | "pick" | "new"
   const [pick, setPick] = useState("");
@@ -279,6 +280,19 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
     } catch (e) {
       setError(e.message);
       return false;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function newSetupCode() {
+    setBusy("pairing");
+    setError("");
+    try {
+      setSetupCode(await api.techPairingCode(t.id));
+      loadHistory();
+    } catch (e) {
+      setError(e.message);
     } finally {
       setBusy("");
     }
@@ -482,9 +496,30 @@ function TechEditor({ tech, licenseTypes, canVerify, isOwner, dbprUrl, onClose, 
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => { onClose(); navigate(href("tech", token)); }}>Open their page</Button>
               </div>
+              <div className="mt-4 rounded-xl border border-line p-4">
+                <p className="text-[15px] font-semibold">Phone app</p>
+                <p className="mt-1 text-sm text-muted">
+                  {setupCode
+                    ? `Read this to ${t.name.split(" ")[0]}. They type it into the app once, and it remembers them.`
+                    : "A one-time code to set the app up. The link above is for the browser."}
+                </p>
+                {setupCode ? (
+                  <div className="mt-3">
+                    <p className="font-mono text-2xl font-bold tracking-[0.2em] tabular-nums">{setupCode.code}</p>
+                    <p className="mt-1 text-sm text-muted">Good for {setupCode.minutes} minutes, and works once.</p>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                      <button className="text-muted underline hover:text-ink" onClick={() => setSetupCode(null)}>Hide</button>
+                      <button className="text-muted underline hover:text-ink" disabled={busy === "pairing"} onClick={newSetupCode}>New code</button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button size="sm" variant="secondary" className="mt-3" disabled={busy === "pairing"} onClick={newSetupCode}>Get a setup code</Button>
+                )}
+              </div>
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                <button className="inline-flex items-center gap-1.5 text-muted hover:text-ink" disabled={busy === "link"} onClick={() => act("link", () => api.regenerateTechLink(t.id))}>
-                  <Refresh size={14} /> Replace the link (the old one stops working)
+                <button className="inline-flex items-center gap-1.5 text-muted hover:text-ink" disabled={busy === "link"}
+                  onClick={() => act("link", () => api.regenerateTechLink(t.id)).then((ok) => { if (ok) setSetupCode(null); })}>
+                  <Refresh size={14} /> Replace the link (stops the old link and the app)
                 </button>
                 <a className="text-muted underline hover:text-ink" href={whatsappWebUrl(t.phone, linkMsg)} target="_blank" rel="noopener">WhatsApp Web</a>
               </div>

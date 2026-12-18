@@ -1093,7 +1093,28 @@ export const demoApi = {
     t.photo_url = await readImage(file);
     return run(() => techOut(t));
   },
-  regenerateTechLink: (id) => run(() => { requireSession(); const t = getTech(id); t.access_token = newToken(); return techOut(t); }),
+  regenerateTechLink: (id) => run(() => { requireSession(); const t = getTech(id); t.access_token = newToken(); t.pairing_code = null; t.pairing_expires_at = null; return techOut(t); }),
+  techPairingCode: (id) => run(() => {
+    requireSession();
+    const t = getTech(id);
+    const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    // Replaces any code they were holding, as the server does.
+    t.pairing_code = [...bytes].map((b) => alphabet[b % alphabet.length]).join("");
+    t.pairing_expires_at = new Date(Date.now() + 15 * 60000).toISOString();
+    return { code: `${t.pairing_code.slice(0, 4)}-${t.pairing_code.slice(4)}`, expires_at: t.pairing_expires_at, minutes: 15 };
+  }),
+  pairTech: (raw) => run(() => {
+    const code = String(raw || "").toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, "");
+    const t = db.technicians.find((x) => x.pairing_code && x.pairing_code === code);
+    if (!t || !t.active || !t.pairing_expires_at || new Date(t.pairing_expires_at) <= new Date()) {
+      fail(404, "That code is wrong or has expired. Ask dispatch for a new one.");
+    }
+    t.pairing_code = null;          // single use
+    t.pairing_expires_at = null;
+    return { token: t.access_token, name: t.name };
+  }),
   addLicense: (techId, data) => run(() => {
     const u = requireSession();
     const t = getTech(techId);

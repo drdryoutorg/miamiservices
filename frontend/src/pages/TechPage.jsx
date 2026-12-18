@@ -12,7 +12,7 @@ import { currentSubscription, needsHomeScreen, pushSupported, subscribe, unsubsc
 // Amber always means "press this to act"; the label says which step it is.
 const NEXT_STYLE = { en_route: "primary", arrived: "primary", done: "primary" };
 
-export default function TechPage({ token }) {
+export default function TechPage({ token, inApp = false, onInactive, onSignOut }) {
   const { lang, setLang, t } = useLang();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -58,7 +58,9 @@ export default function TechPage({ token }) {
   }, [onTheWay, token]);
 
   useEffect(() => {
-    if (!DEMO) setManifest(`/api/tech/${token}/manifest.webmanifest`);
+    // The per-technician manifest is for "Add to Home Screen" from the browser. Inside the app
+    // the shell already is the installed thing, and its start URL must not become someone's link.
+    if (!DEMO && !inApp) setManifest(`/api/tech/${token}/manifest.webmanifest`);
     api.getConfig().then((c) => setPushKey(c.push_key || null)).catch(() => {});
   }, [token]);
   useEffect(() => {
@@ -148,7 +150,12 @@ export default function TechPage({ token }) {
         setData(d);
         setError("");
       })
-      .catch((e) => setError(e.status === 404 ? "link_inactive" : "err_generic"));
+      .catch((e) => {
+        // In the phone app a dead token isn't an error page: the shell sends them back to the
+        // setup screen, which can actually tell them what to do about it.
+        if (e.status === 404 && onInactive) return onInactive();
+        setError(e.status === 404 ? "link_inactive" : "err_generic");
+      });
   }, [token]);
 
   useEffect(() => {
@@ -393,6 +400,15 @@ export default function TechPage({ token }) {
           <LinkButton href={`tel:${data.company_phone}`} variant="ghost" className="mt-4 w-full">
             <Phone size={18} /> {t("call_dispatch")} {prettyPhone(data.company_phone)}
           </LinkButton>
+        )}
+
+        {inApp && onSignOut && (
+          <div className="mt-8 border-t border-line pt-4">
+            <button className="text-sm text-muted underline hover:text-ink"
+              onClick={() => { if (window.confirm(t("pair_sign_out_sure"))) onSignOut(); }}>
+              {t("pair_sign_out")}
+            </button>
+          </div>
         )}
       </main>
 

@@ -562,6 +562,34 @@ export const CASES = [
     },
   },
   {
+    id: "TV4b", section: "Technician view", name: "Technician sets the phone app up with a code",
+    expect: "The code works once and hands back their own jobs",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const job = await phoneJob(t, "water-damage");
+      await t.accepts(t.api.assignJob(job.id, tech.id));
+      const issued = await t.accepts(t.api.techPairingCode(tech.id));
+      const paired = await t.accepts(t.api.pairTech(issued.code));
+      t.ok(paired.name === tech.name, "Paired as the wrong technician");
+      const seen = await t.accepts(t.api.getTechJobs(paired.token));
+      t.ok(seen.jobs.some((j) => j.id === job.id), "The app can't see their job");
+      return t.rejects(t.api.pairTech(issued.code), /404|wrong or has expired/);
+    },
+  },
+  {
+    id: "TV4c", section: "Technician view", name: "Dispatcher presses New link after the app is set up",
+    expect: "The phone loses access too, and a code still in the air dies with it",
+    run: async (t) => {
+      const tech = await makeTech(t, ["water"]);
+      const paired = await t.accepts(t.api.pairTech((await t.accepts(t.api.techPairingCode(tech.id))).code));
+      await t.accepts(t.api.getTechJobs(paired.token));
+      const stillOut = await t.accepts(t.api.techPairingCode(tech.id));
+      await t.accepts(t.api.regenerateTechLink(tech.id));
+      await t.rejects(t.api.getTechJobs(paired.token), /404|no longer active/);
+      return t.rejects(t.api.pairTech(stillOut.code), /404|wrong or has expired/);
+    },
+  },
+  {
     id: "TV5", section: "Technician view", name: "Notes for the technician", expect: "Appear on the technician's page",
     run: async (t) => {
       const tech = await makeTech(t, ["water"]);

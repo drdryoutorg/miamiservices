@@ -6,9 +6,12 @@ import { build } from "esbuild";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
+import os from "node:os";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const out = "/tmp/mr-server-runner.mjs";
+// os.tmpdir(), not "/tmp": on Windows a bare /tmp resolves against whichever drive
+// happens to be current, and the bundle is written somewhere Node then can't import.
+const out = path.join(os.tmpdir(), "mr-server-runner.mjs");
 await build({
   entryPoints: [path.join(here, "../src/tests/server-runner.js")],
   bundle: true, platform: "node", format: "esm", outfile: out, logLevel: "error",

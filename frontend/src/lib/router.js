@@ -10,6 +10,7 @@ function parse() {
     if (h === "dispatch") return { name: "dispatch" };
     if (h.startsWith("t-")) return { name: "tech", token: h.slice(2) };
     if (h.startsWith("track-")) return { name: "track", token: h.slice(6) };
+    if (h === "app") return { name: "techapp" };
     return { name: "request" };
   }
   const p = window.location.pathname.replace(/\/+$/, "");
@@ -17,6 +18,7 @@ function parse() {
   if ((m = p.match(/^\/t\/([\w-]+)$/))) return { name: "tech", token: m[1] };
   if ((m = p.match(/^\/track\/([\w-]+)$/))) return { name: "track", token: m[1] };
   if (p === "/dispatch") return { name: "dispatch" };
+  if (p === "/app") return { name: "techapp" };   // the technician phone app's own entry point
   if (p === "" && window.location.hostname.startsWith("app.")) return { name: "dispatch" };
   return { name: "request" };
 }
@@ -26,11 +28,13 @@ export function href(name, token) {
     if (name === "dispatch") return "#dispatch";
     if (name === "tech") return `#t-${token}`;
     if (name === "track") return `#track-${token}`;
+    if (name === "techapp") return "#app";
     return "#request";
   }
   if (name === "dispatch") return "/dispatch";
   if (name === "tech") return `/t/${token}`;
   if (name === "track") return `/track/${token}`;
+  if (name === "techapp") return "/app";
   return "/";
 }
 

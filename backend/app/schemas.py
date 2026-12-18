@@ -247,3 +247,9 @@ class SignalReviewIn(BaseModel):
     kind: Literal["repeat_quiet", "cancelled_after_arrival"]
     key: str = Field(min_length=1, max_length=120)
     note: str = Field(default="", max_length=500)
+
+
+class PairIn(BaseModel):
+    # Generous: the app sends what the technician typed, dashes, spaces and lowercase included,
+    # and the server decides what counts as a code.
+    code: str = Field(min_length=1, max_length=40)

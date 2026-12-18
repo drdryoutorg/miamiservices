@@ -60,6 +60,14 @@ class Technician(Base):
     access_token: Mapped[str] = mapped_column(String(64), unique=True, index=True, default=new_token)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    # A short code the technician types once when they first open the phone app. It trades itself
+    # for `access_token`, which the app then keeps. The code is single-use and short-lived, so a
+    # glance at a dispatcher's screen is worth nothing an hour later. Rotating `access_token` (the
+    # "New private link" button) still cuts the app off instantly, which is the whole point:
+    # pairing adds a way in, never a way around revoking.
+    pairing_code: Mapped[str | None] = mapped_column(String(16), unique=True, index=True, nullable=True)
+    pairing_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # Counties they take jobs in (Miami-Dade, Broward, Lee, Hillsborough). Auto-dispatch only sends
     # them jobs in these counties; empty means they're never auto-assigned.
     areas: Mapped[list] = mapped_column(JSON, default=list)

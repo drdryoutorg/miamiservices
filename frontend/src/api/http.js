@@ -60,6 +60,7 @@ export const httpApi = {
     return req("POST", `/api/technicians/${id}/photo`, fd, true);
   },
   regenerateTechLink: (id) => req("POST", `/api/technicians/${id}/link`),
+  techPairingCode: (id) => req("POST", `/api/technicians/${id}/pairing-code`),
   addLicense: (techId, data) => req("POST", `/api/technicians/${techId}/licenses`, data),
   updateLicense: (techId, licId, data) => req("PUT", `/api/technicians/${techId}/licenses/${licId}`, data),
   listCompanyLicenses: () => req("GET", "/api/company-licenses"),
@@ -77,6 +78,7 @@ export const httpApi = {
   techHistory: (techId) => req("GET", `/api/technicians/${techId}/history`),
   deleteLicense: (techId, licId) => req("DELETE", `/api/technicians/${techId}/licenses/${licId}`),
   // technician view
+  pairTech: (code) => req("POST", "/api/tech/pair", { code }),
   getTechJobs: (token) => req("GET", `/api/tech/${enc(token)}`),
   techPushSubscribe: (token, sub) => req("POST", `/api/tech/${enc(token)}/push`, sub),
   techPushUnsubscribe: (token, endpoint) => req("DELETE", `/api/tech/${enc(token)}/push`, { endpoint }),

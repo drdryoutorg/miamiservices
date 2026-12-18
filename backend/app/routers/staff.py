@@ -17,7 +17,7 @@ from ..licensing import assert_active_jobs_still_covered, check, normalize_licen
 from ..models import (
     ACTIVE_ASSIGNED, AuditLog, CompanyLicense, Job, JourneymanCard, License, Service, Technician, User, new_token, utcnow,
 )
-from .. import dbpr, push
+from .. import dbpr, pairing, push
 from ..notify import send_assignment_messages
 from ..routers.public import create_job, set_address
 from ..schemas import (
@@ -27,7 +27,7 @@ from ..schemas import (
 )
 from .. import dispatch
 from ..security import confirm_password, current_owner, current_user
-from ..serializers import company_license_out, job_detail, job_out, tech_out
+from ..serializers import company_license_out, iso, job_detail, job_out, tech_out
 from ..trades import DBPR_LOOKUP_URL, LICENSE_TYPES, trade_label
 from ..utils import normalize_phone
 
@@ -443,12 +443,32 @@ async def upload_photo(tech_id: int, file: UploadFile = File(...),
 
 @router.post("/technicians/{tech_id}/link")
 def regenerate_link(tech_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """New private link for the technician. The old link stops working immediately."""
+    """New private link for the technician. The old link stops working immediately.
+
+    This is also how a phone is cut off: the app holds the same token the link does, so rotating it
+    logs the app out too. Any setup code still in the air is dropped at the same time, otherwise
+    revoking a lost phone could be undone by a code someone had already written down.
+    """
     tech = get_tech(db, tech_id)
     tech.access_token = new_token()
-    audit(db, user, "link", tech, "New private link; the old one stopped working.")
+    pairing.clear(tech)
+    audit(db, user, "link", tech, "New private link; the old one and any app signed in with it stopped working.")
     db.commit()
     return tech_response(db, tech)
+
+
+@router.post("/technicians/{tech_id}/pairing-code")
+def app_setup_code(tech_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A short code the technician types once to set the phone app up.
+
+    Replaces any code they already had, so a code that went astray stops working the moment a
+    second one is issued.
+    """
+    tech = get_tech(db, tech_id)
+    code, expires_at = pairing.issue(db, tech)
+    audit(db, user, "pairing", tech, f"Issued; good for {int(pairing.VALID_FOR.total_seconds() // 60)} minutes.")
+    db.commit()
+    return {"code": pairing.format_code(code), "expires_at": iso(expires_at), "minutes": int(pairing.VALID_FOR.total_seconds() // 60)}
 
 
 @router.post("/technicians/{tech_id}/licenses", status_code=201)
