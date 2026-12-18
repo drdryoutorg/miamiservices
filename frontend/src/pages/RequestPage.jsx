@@ -4,7 +4,8 @@ import { Button, ErrorNote, Field, LangToggle, LinkButton, Spinner, Wordmark, In
 import { Check, Phone, TradeIcon } from "../components/icons";
 import { useLang } from "../lib/i18n";
 import { store } from "../lib/storage";
-import { href, navigate } from "../lib/router";
+import { DEMO, href, navigate } from "../lib/router";
+import { setManifest } from "../lib/push";
 import { prettyPhone } from "../lib/format";
 import { usd } from "../lib/paypal";
 import { requestErrors } from "../lib/validation";
@@ -38,6 +39,8 @@ export default function RequestPage() {
   useEffect(() => {
     api.getServices().then(setServices).catch(() => setFailure(t("err_generic")));
     api.getConfig().then(setConfig).catch(() => {});
+    // Lets a customer add this page to their phone, and tells the Android app shell what it is.
+    if (!DEMO) setManifest("/manifest-request.webmanifest");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -1,0 +1,33 @@
+{
+  "packageId": "com.miamirescue247.app",
+  "host": "request.miamiservices.duckdns.org",
+  "name": "Miami Rescue 24/7",
+  "launcherName": "Miami Rescue",
+  "display": "standalone",
+  "themeColor": "#171B21",
+  "themeColorDark": "#171B21",
+  "navigationColor": "#171B21",
+  "navigationColorDark": "#171B21",
+  "navigationDividerColor": "#171B21",
+  "navigationDividerColorDark": "#171B21",
+  "backgroundColor": "#171B21",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://request.miamiservices.duckdns.org/icon-512.png",
+  "maskableIconUrl": "https://request.miamiservices.duckdns.org/icon-512.png",
+  "appVersion": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "signingKey": {
+    "path": "D:\\miami-rescue\\android\\android.keystore",
+    "alias": "android"
+  },
+  "fallbackType": "customtabs",
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://request.miamiservices.duckdns.org/",
+  "minSdkVersion": 24,
+  "orientation": "default",
+  "splashScreenFadeOutDuration": 300
+}

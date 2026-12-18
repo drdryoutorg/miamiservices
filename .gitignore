@@ -7,3 +7,16 @@ frontend/node_modules/
 frontend/dist/
 frontend/dist-demo/
 frontend/dist-tests/
+
+# Android app shell (Bubblewrap). The signing key must never be committed: whoever holds it
+# controls every future update of the app, and losing it means the listing can't be updated.
+android/*.keystore
+android/*.jks
+android/android.keystore
+android/*.apk
+android/*.aab
+android/build/
+android/.gradle/
+android/app/build/
+android/.keystore-password
+android/*.idsig
