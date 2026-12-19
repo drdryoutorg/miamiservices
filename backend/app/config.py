@@ -60,6 +60,17 @@ class Settings(BaseSettings):
     vapid_public_key: str = ""
     vapid_private_key: str = ""
     vapid_subject: str = "mailto:tech@miamirescue247.com"
+
+    # Apple Push, for the technician iPhone app only. Web Push covers every other phone; Apple
+    # does not deliver it to a WKWebView, so the app needs its own transport. Unset means the
+    # whole thing is inert, which is what every environment except production wants.
+    apns_key: str = ""           # the .p8's contents; \n in .env is unescaped before use
+    apns_key_id: str = ""        # the ten characters in the key's filename
+    apns_team_id: str = ""
+    apns_topic: str = "com.miamirescue247.tech"   # the app's bundle id, which is what Apple calls a topic
+    # Sandbox and production are separate services with separate tokens, and sending to the
+    # wrong one fails silently. True only when testing against a build signed for development.
+    apns_use_sandbox: bool = False
     # Tests only: extra push hosts to accept (comma separated). Never set in production.
     push_test_hosts: str = ""
 

@@ -7,7 +7,7 @@ import { useLang } from "../lib/i18n";
 import { isIOS, prettyPhone, timeOf } from "../lib/format";
 import { store } from "../lib/storage";
 import { DEMO } from "../lib/router";
-import { currentSubscription, needsHomeScreen, pushSupported, subscribe, unsubscribe, setManifest } from "../lib/push";
+import { currentSubscription, inIosApp, needsHomeScreen, pushSupported, subscribe, unsubscribe, setManifest, watchForNativePushToken } from "../lib/push";
 
 // Amber always means "press this to act"; the label says which step it is.
 const NEXT_STYLE = { en_route: "primary", arrived: "primary", done: "primary" };
@@ -63,8 +63,17 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
     if (!DEMO && !inApp) setManifest(`/api/tech/${token}/manifest.webmanifest`);
     api.getConfig().then((c) => setPushKey(c.push_key || null)).catch(() => {});
   }, [token]);
+  // Inside the iPhone app, job alerts come from Apple rather than from Web Push, because Apple
+  // does not deliver Web Push to a web view at all. The shell hands this page the device token
+  // and the page registers it, so the technician's own link stays the only credential involved.
+  useEffect(() => watchForNativePushToken(token), [token]);
+
   useEffect(() => {
     if (!pushKey) { setPush("unsupported"); return; }
+    // Inside the iPhone app the shell handles alerts through Apple, and iOS has already asked
+    // for permission in its own words. Without this the next line would tell a technician to
+    // add the page to their Home Screen -- from inside the app they installed to avoid that.
+    if (inIosApp()) { setPush("native"); return; }
     if (needsHomeScreen()) { setPush("home"); return; }
     if (!pushSupported()) { setPush("unsupported"); return; }
     currentSubscription().then(async (sub) => {
@@ -235,7 +244,10 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
             {!alertsOn && <Button size="md" variant="outline" className="mt-4 w-full" onClick={enableAlerts}>{t("alerts_off")}</Button>}
           </div>
         )}
-        {data && push !== "home" && push !== "checking" && (push === "on" ? (
+        {data && push === "native" && (
+          <p className="text-center text-sm text-muted">{t("push_native")}</p>
+        )}
+        {data && push !== "home" && push !== "native" && push !== "checking" && (push === "on" ? (
           <div className="rounded-xl border border-line bg-surface p-4">
             <p className="text-[15px] font-semibold">{t("push_on")}</p>
             <div className="mt-3 flex gap-2">

@@ -147,6 +147,16 @@ class PushKeys(BaseModel):
     auth: str = Field(min_length=8, max_length=100)
 
 
+class ApnsDeviceIn(BaseModel):
+    """An APNs device token, as the iPhone app's native half handed it to the page.
+
+    Hex only and bounded: it goes into a URL path when sending, so anything else has no business
+    reaching Apple, and a pattern here is cheaper than finding out from a 400 later.
+    """
+
+    device_token: str = Field(min_length=32, max_length=200, pattern=r"^[0-9a-fA-F]+$")
+
+
 class PushSubIn(BaseModel):
     endpoint: str = Field(max_length=1000)
     keys: PushKeys

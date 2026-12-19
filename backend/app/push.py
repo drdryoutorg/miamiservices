@@ -16,9 +16,10 @@ import logging
 from pywebpush import WebPushException, webpush
 from sqlalchemy import select
 
+from . import apns
 from .config import settings
 from .db import SessionLocal
-from .models import Job, PushSubscription, User, utcnow
+from .models import ApnsDevice, Job, PushSubscription, User, utcnow
 from .notify import tech_url
 
 log = logging.getLogger("push")
@@ -96,6 +97,7 @@ def notify_assignment(job_id: int) -> None:
         }
         tech_id = job.technician_id
     _send(_rows(select(PushSubscription).where(PushSubscription.technician_id == tech_id)), payload)
+    _send_apns(tech_id, payload)
 
 
 def notify_new_request(job_id: int) -> None:
@@ -150,3 +152,44 @@ def notify_low_rating(review_id: int) -> None:
         }
     stmt = (select(PushSubscription).join(User, PushSubscription.user_id == User.id).where(User.is_active))
     _send(_rows(stmt), payload)
+
+
+def _send_apns(technician_id: int, payload: dict) -> None:
+    """The same alert again, to any iPhone of theirs running the technician app.
+
+    Both transports, not one or the other: Apple refuses Web Push inside the app's web view, so
+    a technician with the iPhone app is reachable only here -- while the same technician's
+    Android phone is reachable only through Web Push. Sending to both is what makes "a
+    technician has phones" true rather than "a technician has one kind of phone".
+
+    An iPhone that has the app *and* added the page to its Home Screen would get the alert
+    twice. That is the rarer wrong answer than a technician silently missing a job.
+    """
+    if not apns.enabled():
+        return
+    with SessionLocal() as db:
+        rows = list(db.scalars(select(ApnsDevice).where(ApnsDevice.technician_id == technician_id)))
+        tokens = [r.device_token for r in rows]
+    if not tokens:
+        return
+
+    # The path, not the whole URL: the app already knows which site it is, and a token is not
+    # something to put in a notification payload that sits in the system's store.
+    url = payload.get("url", "")
+    path = url.split("/", 3)[-1] if "://" in url else url
+    delivered, gone = apns.send(
+        tokens,
+        title=payload.get("title", ""),
+        body=payload.get("body", ""),
+        path=("/" + path) if path and not path.startswith("/") else path,
+        collapse=payload.get("tag", ""),
+    )
+    if not (delivered or gone):
+        return
+    with SessionLocal() as db:
+        for row in db.scalars(select(ApnsDevice).where(ApnsDevice.device_token.in_(delivered + gone))):
+            if row.device_token in gone:
+                db.delete(row)
+            else:
+                row.last_sent_at = utcnow()
+        db.commit()
