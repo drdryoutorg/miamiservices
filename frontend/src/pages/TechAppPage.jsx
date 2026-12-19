@@ -3,6 +3,8 @@ import { api } from "../api";
 import { Button, ErrorNote, Field, Input, LangToggle, Wordmark } from "../components/ui";
 import { useLang } from "../lib/i18n";
 import { store } from "../lib/storage";
+import { setManifest } from "../lib/push";
+import { DEMO } from "../lib/router";
 import TechPage from "./TechPage";
 
 // Where the phone app keeps the token it was given. The same token the private link carries, so
@@ -13,6 +15,10 @@ const KEY = "mr-tech-token";
 export default function TechAppPage() {
   const [token, setToken] = useState(() => store.get(KEY));
   const [revoked, setRevoked] = useState(false);
+
+  // The app's own identity, so adding it to a home screen starts here and not on someone's
+  // private link. iPhones need it on the Home Screen before they'll deliver job alerts at all.
+  useEffect(() => { if (!DEMO) setManifest("/manifest-app.webmanifest"); }, []);
 
   const forget = useCallback((wasRevoked) => {
     store.remove(KEY);
