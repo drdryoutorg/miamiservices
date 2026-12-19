@@ -44,6 +44,12 @@ targets:
         # refusing to run on a tablet.
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_BITCODE: "NO"
+      configs:
+        # Symbols have to exist before they can be uploaded, and uploadSymbols in
+        # ExportOptions.plist asks for them. Without this, crash reports from testers come back
+        # as hexadecimal addresses instead of function names.
+        Release:
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
 
 schemes:
   MiamiRescue:

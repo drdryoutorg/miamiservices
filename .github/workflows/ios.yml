@@ -13,6 +13,10 @@ on:
         description: Also send it to TestFlight (needs the Apple secrets)
         type: boolean
         default: false
+      skip_simulator_check:
+        description: Skip the simulator build. Only while shaking out TestFlight — it is the gate that keeps a build that cannot even open away from a tester.
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -27,6 +31,7 @@ env:
 jobs:
   simulator:
     name: Build it and prove it opens
+    if: ${{ !inputs.skip_simulator_check }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -134,7 +139,11 @@ jobs:
   testflight:
     name: Send it to TestFlight
     needs: simulator
-    if: ${{ inputs.testflight }}
+    # always(): a deliberately skipped gate must not skip this as well — but a gate that
+    # actually failed still has to, or a build that cannot open reaches a tester.
+    if: ${{ always() && inputs.testflight
+            && needs.simulator.result != 'failure'
+            && needs.simulator.result != 'cancelled' }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -179,13 +188,30 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          KEY_FILE="$RUNNER_TEMP/AuthKey_$APPSTORE_KEY_ID.p8"
+
+          # Typed into a prompt and pasted from a web page, these arrive with stray spaces and
+          # newlines on them often enough to be worth assuming. An identifier with a trailing
+          # space fails a long way from its cause.
+          KEY_ID=$(printf '%s' "$APPSTORE_KEY_ID" | tr -d '[:space:]')
+          ISSUER_ID=$(printf '%s' "$APPSTORE_ISSUER_ID" | tr -d '[:space:]')
+          TEAM_ID=$(printf '%s' "$APPLE_TEAM_ID" | tr -d '[:space:]')
+
+          KEY_FILE="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           trap 'rm -f "$KEY_FILE"' EXIT
-          printf '%s\n' "$APPSTORE_PRIVATE_KEY" > "$KEY_FILE"
+          # tr -d '\r': the key gets saved on a Windows machine, and a PEM carrying carriage
+          # returns is refused with an error that says nothing whatsoever about line endings.
+          printf '%s\n' "$APPSTORE_PRIVATE_KEY" | tr -d '\r' > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
+
+          # Two seconds here beats ten minutes into an archive that was never going to sign.
+          grep -q 'BEGIN PRIVATE KEY' "$KEY_FILE" || {
+            echo "::error::APPSTORE_PRIVATE_KEY is not a .p8 key. It should begin -----BEGIN PRIVATE KEY-----, and be the file Apple let you download exactly once."
+            exit 1
+          }
 
           # -allowProvisioningUpdates lets Xcode create the certificate and profile from the
           # App Store Connect key, so there is no .p12 to export, store or rotate by hand.
+          # The run number is the build number, so every upload is higher than the last one.
           xcodebuild archive \
             -project MiamiRescue.xcodeproj \
             -scheme MiamiRescue \
@@ -194,22 +220,36 @@ jobs:
             -archivePath "$RUNNER_TEMP/MiamiRescue.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_FILE" \
-            -authenticationKeyID "$APPSTORE_KEY_ID" \
-            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            2>&1 | tee "$RUNNER_TEMP/archive.log"
 
-          # The run number is the build number, so every upload is higher than the last one.
           cp ExportOptions.plist "$RUNNER_TEMP/export.plist"
-          plutil -replace teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/export.plist"
+          plutil -replace teamID -string "$TEAM_ID" "$RUNNER_TEMP/export.plist"
 
+          # This both signs and uploads: destination=upload in the plist. Apple's rejection
+          # reasons, when there are any, land in this log and nowhere else.
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/MiamiRescue.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" \
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_FILE" \
-            -authenticationKeyID "$APPSTORE_KEY_ID" \
-            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID"
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/export.log"
 
           echo "Uploaded build ${{ github.run_number }}. It shows up in TestFlight once Apple finishes processing it, usually within the hour."
+
+      - name: Keep the logs, whichever way it went
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-testflight-logs
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/export.log
