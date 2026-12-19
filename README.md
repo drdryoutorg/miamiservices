@@ -338,6 +338,22 @@ Notes:
 - Phones can delay notifications in battery-saving or Focus modes. For a job that needs a reply, the
   WhatsApp message (and a call) is still the backup.
 
+## Phone apps
+
+The site is also wrapped as a phone app on both platforms. Neither holds any app logic: both are
+a shell around the live site, so shipping a change here reaches them without a new build. A build
+is only needed when the domain, the app name, or the icon changes.
+
+- **Android** — a Trusted Web Activity around the customer page. Built and signed in CI:
+  **[docs/RELEASING.md](docs/RELEASING.md)**. The signing key can never be replaced, so that
+  document is worth reading before touching anything about it.
+- **iPhone** — a `WKWebView` shell around the same page, built on GitHub's macOS runners and
+  shipped through TestFlight: **[ios/README.md](ios/README.md)**.
+
+The technician side at `/app` is deliberately *not* wrapped. It is installed from the browser
+instead, because iOS only delivers Web Push to a page added to the Home Screen — a wrapper would
+cost technicians the job alerts described above.
+
 ## Technician card (customer side)
 
 From the moment a job is assigned, the customer's tracking page shows who is coming: photo, **first name**,
