@@ -15,12 +15,13 @@ permissions:
   contents: read
 
 env:
-  # One place, because this moves to miamirescue247.com and the app is locked to whichever
-  # domain vouches for it. Change this line and the Digital Asset Links on the new host, and
-  # the check below starts guarding the new domain instead.
-  ASSETLINKS_URL: https://request.miamiservices.duckdns.org/.well-known/assetlinks.json
-  PACKAGE_NAME: com.miamirescue247.app
   BUILD_TOOLS: "36.0.0"
+  # One line per app: gradle flavour, package name, and the host whose Digital Asset Links
+  # must vouch for it. Both apps move to miamirescue247.com together, and this is the only
+  # place in the workflow that has to change when they do.
+  APPS: |
+    customer com.miamirescue247.app  request.miamiservices.duckdns.org
+    tech     com.miamirescue247.tech app.miamiservices.duckdns.org
 
 jobs:
   release:
@@ -70,130 +71,121 @@ jobs:
             "platforms;android-36" "build-tools;$BUILD_TOOLS" > /dev/null
           echo "platforms and build-tools $BUILD_TOOLS are present"
 
-      - name: Build the unsigned APK and AAB
+      - name: Build both flavours, unsigned
         run: |
           set -euo pipefail
           # The run number as versionCode, so every build out of here is higher than the one
-          # before it without anybody remembering to edit a file.
-          ./gradlew --no-daemon assembleRelease bundleRelease \
+          # before it without anybody remembering to edit a file. Both apps get the same number,
+          # which is fine: they are separate packages and Android compares them separately.
+          ./gradlew --no-daemon \
+            assembleCustomerRelease assembleTechRelease \
+            bundleCustomerRelease bundleTechRelease \
             -PappVersionCode=${{ github.run_number }}
 
-      - name: Align it
-        run: |
-          set -euo pipefail
-          ZIPALIGN="$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign"
-          UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
-
-          # Alignment has to happen before signing: apksigner's v2/v3 signatures cover the
-          # file's layout, so aligning afterwards would invalidate what it just wrote.
-          if "$ZIPALIGN" -c -p 4 "$UNSIGNED" 2>/dev/null; then
-            echo "already aligned"
-            cp "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
-          else
-            echo "not aligned; aligning"
-            "$ZIPALIGN" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
-          fi
-          "$ZIPALIGN" -c -p 4 "$RUNNER_TEMP/aligned.apk"
-          echo "alignment verified"
-
-      - name: Sign it
+      - name: Align, sign, and check who signed each one
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TEST_MISMATCH: ${{ inputs.test_fingerprint_mismatch }}
         run: |
           set -euo pipefail
+          ZIPALIGN="$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign"
           APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
           KS="$RUNNER_TEMP/release.keystore"
+          mkdir -p "$RUNNER_TEMP/out"
 
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$KS"
           chmod 600 "$KS"
 
-          # Both passwords go in by name of an environment variable, never as an argument:
-          # arguments are readable from the process list by anything else on the machine.
-          "$APKSIGNER" sign \
-            --ks "$KS" \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --key-pass env:ANDROID_KEY_PASSWORD \
-            --out "$RUNNER_TEMP/app-release-signed.apk" \
-            "$RUNNER_TEMP/aligned.apk"
-
-          "$APKSIGNER" verify "$RUNNER_TEMP/app-release-signed.apk"
-          echo "signed and verified"
-
-      - name: Who signed it
-        env:
-          TEST_MISMATCH: ${{ inputs.test_fingerprint_mismatch }}
-        run: |
-          set -euo pipefail
-          APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
-          SIGNED="$RUNNER_TEMP/app-release-signed.apk"
-
           norm() { tr -d ' :' | tr '[:upper:]' '[:lower:]'; }
 
-          ACTUAL=$("$APKSIGNER" verify --print-certs "$SIGNED" \
-            | awk -F': ' '/certificate SHA-256 digest/ {print $2; exit}' | norm)
-          test -n "$ACTUAL"
-          echo "this APK was signed by: $ACTUAL"
+          # A here-string, not `echo | while`: a pipeline puts the loop in a subshell, where an
+          # exit on a failed fingerprint check is one shell away from not failing the job at all.
+          # This check is the whole point of the step, so it must not depend on that subtlety.
+          while read -r FLAVOR PKG HOST; do
+            [ -n "${FLAVOR:-}" ] || continue
+            echo "::group::$FLAVOR  ($PKG, vouched for by $HOST)"
 
-          # Fetched from the host rather than read out of the repository, because what decides
-          # whether the app opens without a browser bar is the file actually being served, not
-          # the copy we happen to have committed.
-          if ! curl -fsSL "$ASSETLINKS_URL" -o "$RUNNER_TEMP/assetlinks.json"; then
-            echo "::error::Could not fetch $ASSETLINKS_URL. Refusing to ship an APK that cannot be checked against the site it is locked to."
-            exit 1
-          fi
+            UNSIGNED="app/build/outputs/apk/$FLAVOR/release/app-$FLAVOR-release-unsigned.apk"
+            ALIGNED="$RUNNER_TEMP/$FLAVOR-aligned.apk"
+            SIGNED="$RUNNER_TEMP/out/miami-rescue-$FLAVOR.apk"
 
-          PKG=$(jq -r --arg p "$PACKAGE_NAME" \
-            '[.[] | select(.target.package_name == $p)] | length' "$RUNNER_TEMP/assetlinks.json")
-          if [ "$PKG" = "0" ]; then
-            echo "::error::$ASSETLINKS_URL does not mention $PACKAGE_NAME at all."
-            exit 1
-          fi
+            # Alignment has to happen before signing: apksigner's v2/v3 signatures cover the
+            # file's layout, so aligning afterwards would invalidate what it just wrote.
+            if "$ZIPALIGN" -c -p 4 "$UNSIGNED" 2>/dev/null; then
+              echo "already aligned"
+              cp "$UNSIGNED" "$ALIGNED"
+            else
+              echo "not aligned; aligning"
+              "$ZIPALIGN" -p -f 4 "$UNSIGNED" "$ALIGNED"
+            fi
+            "$ZIPALIGN" -c -p 4 "$ALIGNED"
 
-          EXPECTED=$(jq -r --arg p "$PACKAGE_NAME" \
-            '.[] | select(.target.package_name == $p) | .target.sha256_cert_fingerprints[]' \
-            "$RUNNER_TEMP/assetlinks.json" | norm)
+            # Both passwords go in by name of an environment variable, never as an argument:
+            # arguments are readable from the process list by anything else on the machine.
+            "$APKSIGNER" sign \
+              --ks "$KS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "$SIGNED" \
+              "$ALIGNED"
+            "$APKSIGNER" verify "$SIGNED"
 
-          if [ "$TEST_MISMATCH" = "true" ]; then
-            echo "::warning::test_fingerprint_mismatch is on. The expected fingerprint is being replaced with a wrong one, and this job is meant to fail."
-            EXPECTED="0000000000000000000000000000000000000000000000000000000000000000"
-          fi
+            ACTUAL=$("$APKSIGNER" verify --print-certs "$SIGNED" \
+              | awk -F': ' '/certificate SHA-256 digest/ {print $2; exit}' | norm)
+            test -n "$ACTUAL"
+            echo "signed by: $ACTUAL"
 
-          echo "the site vouches for:"
-          printf '  %s\n' $EXPECTED
+            # Fetched from the host rather than read out of the repository, because what decides
+            # whether the app opens without a browser bar is the file actually being served, not
+            # the copy we happen to have committed.
+            URL="https://$HOST/.well-known/assetlinks.json"
+            if ! curl -fsSL "$URL" -o "$RUNNER_TEMP/$FLAVOR-assetlinks.json"; then
+              echo "::error::Could not fetch $URL. Refusing to ship an APK that cannot be checked against the site it is locked to."
+              exit 1
+            fi
 
-          if printf '%s\n' $EXPECTED | grep -qFx "$ACTUAL"; then
-            echo "match: this build will open as an app"
-            exit 0
-          fi
+            COUNT=$(jq -r --arg p "$PKG" \
+              '[.[] | select(.target.package_name == $p)] | length' "$RUNNER_TEMP/$FLAVOR-assetlinks.json")
+            if [ "$COUNT" = "0" ]; then
+              echo "::error::$URL does not mention $PKG at all. The site has to vouch for this app before it can be shipped."
+              exit 1
+            fi
 
-          # Worth being loud about, because the failure it prevents is quiet: a TWA whose
-          # fingerprint is not vouched for still installs and still runs. It just grows a
-          # browser address bar across the top, and nobody reads that as a signing problem.
-          echo "::error::Signature does not match the Digital Asset Links at $ASSETLINKS_URL. Installed as-is, this build would open with a browser address bar instead of as an app. Either it was signed with the wrong key, or assetlinks.json on that host is out of date."
-          exit 1
+            EXPECTED=$(jq -r --arg p "$PKG" \
+              '.[] | select(.target.package_name == $p) | .target.sha256_cert_fingerprints[]' \
+              "$RUNNER_TEMP/$FLAVOR-assetlinks.json" | norm)
+
+            if [ "$TEST_MISMATCH" = "true" ]; then
+              echo "::warning::test_fingerprint_mismatch is on. The expected fingerprint is being replaced with a wrong one, and this job is meant to fail."
+              EXPECTED="0000000000000000000000000000000000000000000000000000000000000000"
+            fi
+
+            if printf '%s\n' $EXPECTED | grep -qFx "$ACTUAL"; then
+              echo "match: $FLAVOR will open as an app"
+            else
+              # Worth being loud about, because the failure it prevents is quiet: a TWA whose
+              # fingerprint is not vouched for still installs and still runs. It just grows a
+              # browser address bar across the top, and nobody reads that as a signing problem.
+              echo "::error::$FLAVOR's signature does not match the Digital Asset Links at $URL. Installed as-is, this build would open with a browser address bar instead of as an app."
+              exit 1
+            fi
+
+            cp "app/build/outputs/bundle/${FLAVOR}Release/app-$FLAVOR-release.aab" \
+               "$RUNNER_TEMP/out/miami-rescue-$FLAVOR-unsigned.aab"
+            echo "::endgroup::"
+          done <<< "$APPS"
+
+          ls -la "$RUNNER_TEMP/out"
 
       - name: Shred the keystore
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/release.keystore"
           echo "keystore removed from the runner"
-
-      - name: Collect what ships
-        if: success()
-        run: |
-          set -euo pipefail
-          # Gathered into one directory first, because upload-artifact lays files out relative
-          # to their common ancestor: handed two absolute paths from different trees, it buries
-          # the APK under _temp/ and the AAB under a copy of the whole repository path.
-          mkdir -p "$RUNNER_TEMP/out"
-          cp "$RUNNER_TEMP/app-release-signed.apk" "$RUNNER_TEMP/out/"
-          cp app/build/outputs/bundle/release/app-release.aab \
-             "$RUNNER_TEMP/out/app-release-unsigned.aab"
-          ls -la "$RUNNER_TEMP/out"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()

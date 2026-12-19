@@ -1,6 +1,6 @@
 name: Android build (unsigned)
 
-# Builds the app and keeps the result, and touches no secret of any kind. That is the point of
+# Builds both apps and keeps the results, and touches no secret of any kind. That is the point of
 # keeping it separate from android-release.yml: this file runs on every pull request, including
 # ones from forks, so nothing it can reach may ever be worth stealing.
 on:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build it unsigned
+    name: Build both apps unsigned
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -50,37 +50,36 @@ jobs:
             "platforms;android-36" "build-tools;36.0.0" > /dev/null
           echo "platforms and build-tools 36 are present"
 
-      - name: Build the unsigned APK and AAB
+      - name: Build both flavours, unsigned
         run: |
           set -euo pipefail
-          # No signingConfig exists anywhere in this project, so both of these come out unsigned
-          # by construction rather than by being asked to. Nothing here can produce a signed
-          # artifact even if a secret were somehow in scope.
-          ./gradlew --no-daemon assembleRelease bundleRelease
+          # No signingConfig exists anywhere in this project, so everything here comes out
+          # unsigned by construction rather than by being asked to. Nothing in this workflow
+          # can produce a signed artifact even if a secret were somehow in scope.
+          ./gradlew --no-daemon \
+            assembleCustomerRelease assembleTechRelease \
+            bundleCustomerRelease bundleTechRelease
 
       - name: Show what came out, and prove it is unsigned
         run: |
           set -euo pipefail
-          APK=app/build/outputs/apk/release/app-release-unsigned.apk
-          AAB=app/build/outputs/bundle/release/app-release.aab
-          ls -la "$APK" "$AAB"
-
-          # An APK that arrived here with a signature would mean a signing config crept into the
-          # build, and this job is the wrong place for that to be happening.
-          if unzip -l "$APK" | grep -qE 'META-INF/.*\.(RSA|DSA|EC)$'; then
-            echo "::error::This APK carries a signature block. This workflow must only ever produce unsigned builds."
-            exit 1
-          fi
-          echo "no signature block, as expected"
-
-      - name: Collect what came out
-        run: |
-          set -euo pipefail
-          # One directory, so the download is two files rather than two trees to dig through.
           mkdir -p "$RUNNER_TEMP/out"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/out/"
-          cp app/build/outputs/bundle/release/app-release.aab \
-             "$RUNNER_TEMP/out/app-release-unsigned.aab"
+          for f in customer tech; do
+            APK="app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk"
+            AAB="app/build/outputs/bundle/${f}Release/app-$f-release.aab"
+            test -f "$APK" && test -f "$AAB"
+
+            # An APK that arrived here with a signature would mean a signing config crept into
+            # the build, and this job is the wrong place for that to be happening.
+            if unzip -l "$APK" | grep -qE 'META-INF/.*\.(RSA|DSA|EC)$'; then
+              echo "::error::The $f APK carries a signature block. This workflow must only ever produce unsigned builds."
+              exit 1
+            fi
+
+            cp "$APK" "$RUNNER_TEMP/out/miami-rescue-$f-unsigned.apk"
+            cp "$AAB" "$RUNNER_TEMP/out/miami-rescue-$f-unsigned.aab"
+            echo "$f: built, no signature block"
+          done
           ls -la "$RUNNER_TEMP/out"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

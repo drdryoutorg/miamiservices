@@ -10,5 +10,17 @@
         "EF:A3:A9:21:F9:7A:9F:2F:41:27:EA:1E:CC:00:92:AF:6B:60:00:C6:94:3A:E6:79:ED:72:67:4E:63:D8:ED:D9"
       ]
     }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.miamirescue247.tech",
+      "sha256_cert_fingerprints": [
+        "EF:A3:A9:21:F9:7A:9F:2F:41:27:EA:1E:CC:00:92:AF:6B:60:00:C6:94:3A:E6:79:ED:72:67:4E:63:D8:ED:D9"
+      ]
+    }
   }
 ]

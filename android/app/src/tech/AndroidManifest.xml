@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Merged into the shared manifest for the technician app only.
+
+    POST_NOTIFICATIONS is what Android 13 and later require before an app may show a
+    notification at all. Only this app shows any: the customer app leaves the delegation
+    service switched off, so declaring the permission there would be asking for something it
+    never uses, which is both untidy and the kind of thing a store reviewer asks about.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+</manifest>
