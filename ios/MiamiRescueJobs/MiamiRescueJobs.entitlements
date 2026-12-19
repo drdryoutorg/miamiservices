@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	    Which APNs Apple should hand this build's tokens to. The two are separate services with
+	    separate tokens: a token minted against the sandbox is silently never delivered to from
+	    production, and the failure looks exactly like "push doesn't work" with nothing in any log.
+
+	    So it is a build setting rather than a constant, set per configuration in project.yml:
+	    development for a debug build, production for anything archived. Getting this wrong is one
+	    of the few mistakes here that costs a day to find.
+	-->
+	<key>aps-environment</key>
+	<string>$(APS_ENVIRONMENT)</string>
+</dict>
+</plist>

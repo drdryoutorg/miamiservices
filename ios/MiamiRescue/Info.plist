@@ -20,26 +20,16 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>LSRequiresIPhoneOS</key>
-	<true/>
-
-	<!-- Answers Apple's export-compliance question once, here, instead of stopping every
-	     single TestFlight build to ask again. False is correct: the app adds no encryption
-	     of its own, it just speaks HTTPS. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-
-	<!-- The technician page follows a job with navigator.geolocation. Without this line iOS
-	     refuses the request silently: no prompt, no location, no error worth reading. -->
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>MRPushEnabled</key>
+	<false/>
+	<key>MRSiteURL</key>
+	<string>https://request.miamiservices.duckdns.org/</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Shows dispatch where you are while you are on the way to a job, so the customer can watch you arrive.</string>
-
-	<key>UILaunchScreen</key>
-	<dict>
-		<key>UIColorName</key>
-		<string>Paper</string>
-	</dict>
-
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -57,8 +47,11 @@
 			</array>
 		</dict>
 	</dict>
-
-	<!-- Not locked to portrait: people type an address with the phone sideways. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Paper</string>
+	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

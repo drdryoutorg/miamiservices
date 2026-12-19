@@ -48,6 +48,14 @@ final class WebViewController: UIViewController {
         spinner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(spinner)
 
+        // A token can arrive before this page finishes loading or long after it, so both
+        // directions are covered: didFinish injects whatever is already known, and this injects
+        // into a page that is already up.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(pushTokenChanged), name: Push.tokenChanged, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(openPushPath(_:)), name: Push.openPath, object: nil)
+
         offline = OfflineView { [weak self] in self?.loadStart() }
         offline.isHidden = true
         offline.translatesAutoresizingMaskIntoConstraints = false
@@ -157,6 +165,34 @@ extension WebViewController: WKNavigationDelegate {
         hasRendered = true
         settle()
         offline.isHidden = true
+
+        injectPushToken()
+        // Only now, with something on screen. A permission prompt in front of a blank app is
+        // asking about a thing the person cannot see yet.
+        Push.shared.startIfWanted()
+    }
+
+    // MARK: - Notifications
+
+    /// Hands the APNs token to the page, which is the only part of this app that knows which
+    /// technician is holding the phone. See Push.swift for why it is done this way round.
+    private func injectPushToken() {
+        guard let script = Push.shared.injectionScript() else { return }
+        webView.evaluateJavaScript(script) { _, error in
+            if let error { NSLog("could not hand the push token to the page: \(error.localizedDescription)") }
+        }
+    }
+
+    @objc private func pushTokenChanged() {
+        guard hasRendered else { return }
+        injectPushToken()
+    }
+
+    /// A tapped job alert. Loaded rather than pushed as a new page, so the back gesture still
+    /// means what it meant before the notification arrived.
+    @objc private func openPushPath(_ note: Notification) {
+        guard let url = note.userInfo?["url"] as? URL else { return }
+        webView.load(URLRequest(url: url))
     }
 
     func webView(_ webView: WKWebView,
