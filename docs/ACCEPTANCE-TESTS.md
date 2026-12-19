@@ -12,7 +12,7 @@ Run these from the **Actions** tab of `drdryoutorg/miamiservices`.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| A1 | Open **Actions** → **Android build (unsigned)** → **Run workflow** on `main` | Green in roughly 3–5 minutes. Artifact **android-unsigned-\<n\>** holds `app-release-unsigned.apk` and `app-release.aab` |
+| A1 | Open **Actions** → **Android build (unsigned)** → **Run workflow** on `main` | Green in roughly 3–5 minutes. Artifact **android-unsigned-\<n\>** holds `app-release-unsigned.apk` and `app-release-unsigned.aab`, both at the top level |
 | A2 | Open the run's **Show what came out, and prove it is unsigned** step | "no signature block, as expected" |
 | A3 | Open a pull request that changes anything under `android/` | **Android build (unsigned)** runs on the PR and passes. **Android release (signed)** does not appear |
 | A4 | On that PR's run, open any step's log and search for `ANDROID_KEYSTORE` | No value anywhere. The release secrets are on the `release` environment, which this workflow never names |
@@ -22,7 +22,7 @@ Run these from the **Actions** tab of `drdryoutorg/miamiservices`.
 | A8 | Open the **Who signed it** step | "this APK was signed by: efa3a921…d8edd9", then "match: this build will open as an app" |
 | A9 | Open the **Align it** step | Either "already aligned" or "not aligned; aligning", then "alignment verified" |
 | A10 | Open the **Shred the keystore** step | "keystore removed from the runner" |
-| A11 | Download artifact **android-signed-\<n\>** | Holds `app-release-signed.apk`. Also `app-release.aab`, which is unsigned on purpose |
+| A11 | Download artifact **android-signed-\<n\>** | Holds `app-release-signed.apk` and `app-release-unsigned.aab`, both at the top level. The AAB is unsigned on purpose |
 | A12 | Install the APK on an Android phone and open it | Opens full screen as **Miami Rescue**. **No browser address bar across the top** |
 | A13 | In the app, tap the phone number | The phone dialler opens with "(305) 748-3629" |
 
