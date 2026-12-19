@@ -237,6 +237,10 @@ jobs:
             exit 1
           }
 
+          # CODE_SIGN_IDENTITY: without it the project has no identity set, so automatic signing
+          # asks Apple for an *iOS App Development* profile. Those are tied to registered devices,
+          # and a team with no devices cannot be issued one -- which is the failure this hit, and
+          # it names neither signing nor distribution. Distribution profiles need no devices.
           # -allowProvisioningUpdates lets Xcode create the certificate and profile from the
           # App Store Connect key, so there is no .p12 to export, store or rotate by hand.
           # The run number is the build number, so every upload is higher than the last one.
@@ -251,6 +255,7 @@ jobs:
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             2>&1 | tee "$RUNNER_TEMP/archive.log"
 
