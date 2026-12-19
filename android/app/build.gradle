@@ -57,8 +57,11 @@ android {
         applicationId "com.miamirescue247.app"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 1
-        versionName "1.0.0"
+        // Overridable from the command line so CI can stamp each build, because Android will
+        // not install an APK over one with a higher versionCode and Play rejects a repeat.
+        // Left at 1 when nobody passes anything, which is what a local build wants.
+        versionCode project.hasProperty('appVersionCode') ? project.property('appVersionCode').toInteger() : 1
+        versionName project.hasProperty('appVersionName') ? project.property('appVersionName') : "1.0.0"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name

@@ -1,0 +1,83 @@
+name: Android build (unsigned)
+
+# Builds the app and keeps the result, and touches no secret of any kind. That is the point of
+# keeping it separate from android-release.yml: this file runs on every pull request, including
+# ones from forks, so nothing it can reach may ever be worth stealing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build it unsigned
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      # Pinned by commit, not by tag: a tag can be moved to point at other code, and these
+      # actions run with the repository checked out.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 17, not the 1.8 in build.gradle. That setting is the bytecode the app is compiled to;
+      # this is the JVM Gradle and AGP 8.9.1 themselves need in order to run at all.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Make sure the SDK this project asks for is present
+        run: |
+          set -euo pipefail
+          # compileSdk/targetSdk are 36 in app/build.gradle. The runner image usually carries it
+          # already, in which case this is a no-op; when the image moves on, this is the
+          # difference between a clear line here and a wall of Gradle output later.
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "platforms and build-tools 36 are present"
+
+      - name: Build the unsigned APK and AAB
+        run: |
+          set -euo pipefail
+          # No signingConfig exists anywhere in this project, so both of these come out unsigned
+          # by construction rather than by being asked to. Nothing here can produce a signed
+          # artifact even if a secret were somehow in scope.
+          ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Show what came out, and prove it is unsigned
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          ls -la "$APK" "$AAB"
+
+          # An APK that arrived here with a signature would mean a signing config crept into the
+          # build, and this job is the wrong place for that to be happening.
+          if unzip -l "$APK" | grep -qE 'META-INF/.*\.(RSA|DSA|EC)$'; then
+            echo "::error::This APK carries a signature block. This workflow must only ever produce unsigned builds."
+            exit 1
+          fi
+          echo "no signature block, as expected"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            android/app/build/outputs/apk/release/app-release-unsigned.apk
+            android/app/build/outputs/bundle/release/app-release.aab

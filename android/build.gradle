@@ -20,7 +20,10 @@ buildscript {
 
     repositories {
         google()
-        jcenter()
+        // mavenCentral, not jcenter: JCenter is sunset and read-only. It resolved on a laptop
+        // that already had everything cached; a clean CI runner has no cache and would be
+        // reaching for a repository that is no longer maintained.
+        mavenCentral()
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.9.1'
@@ -33,7 +36,7 @@ buildscript {
 allprojects {
     repositories {
         google()
-        jcenter()
+        mavenCentral()
     }
 }
 
