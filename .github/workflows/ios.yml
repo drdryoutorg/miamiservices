@@ -9,6 +9,11 @@ on:
         description: Simulator to launch it on
         default: iPhone 17 Pro Max
         required: false
+      app:
+        description: Which app to build
+        type: choice
+        default: both
+        options: [both, customer, technician]
       testflight:
         description: Also send it to TestFlight (needs the Apple secrets)
         type: boolean
@@ -26,7 +31,11 @@ env:
   # Pinned, and checked against its hash: this is a third-party binary we hand the project to.
   XCODEGEN_VERSION: "2.49.1"
   XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
-  BUNDLE_ID: com.miamirescue247.app
+  # One line per app: name, xcode scheme, product, bundle id. Two apps are built from the same
+  # sources and differ by their Info.plist, their icon, and whether they ask for notifications.
+  APPS: |
+    customer   MiamiRescue      MiamiRescue.app      com.miamirescue247.app
+    technician MiamiRescueJobs  MiamiRescueJobs.app  com.miamirescue247.tech
 
 jobs:
   simulator:
@@ -52,39 +61,47 @@ jobs:
 
       - name: Build for the simulator
         working-directory: ios
+        env:
+          WANTED_APP: ${{ inputs.app }}
         run: |
           set -euo pipefail
           # No signing at all: a simulator build needs no Apple account, which is the whole
           # reason this job can run before anybody has one.
-          xcodebuild build \
-            -project MiamiRescue.xcodeproj \
-            -scheme MiamiRescue \
-            -configuration Release \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGNING_ALLOWED=NO
+          while read -r NAME SCHEME PRODUCT BUNDLE; do
+            [ -n "${NAME:-}" ] || continue
+            case "$WANTED_APP" in both) ;; "$NAME") ;; *) continue ;; esac
+            echo "::group::building $NAME"
+            xcodebuild build \
+              -project MiamiRescue.xcodeproj \
+              -scheme "$SCHEME" \
+              -configuration Release \
+              -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$RUNNER_TEMP/dd" \
+              CODE_SIGNING_ALLOWED=NO
+            echo "::endgroup::"
+          done <<< "$APPS"
 
       - name: Check the site itself is up
         run: |
           set -euo pipefail
           # Separates "our app is broken" from "the site was down when we looked", which is the
           # one thing a screenshot on its own can never tell you.
-          code=$(curl -s -o "$RUNNER_TEMP/page.html" -w '%{http_code}' \
-            https://request.miamiservices.duckdns.org/)
-          echo "the site answered $code"
-          test "$code" = "200"
-          grep -qi '<title' "$RUNNER_TEMP/page.html"
+          for url in https://request.miamiservices.duckdns.org/ https://app.miamiservices.duckdns.org/app; do
+            code=$(curl -s -o "$RUNNER_TEMP/page.html" -w '%{http_code}' "$url")
+            echo "$url answered $code"
+            test "$code" = "200"
+            grep -qi '<title' "$RUNNER_TEMP/page.html"
+          done
 
-      - name: Launch it on a phone, film it and photograph it
+      - name: Launch each on a phone, film it and photograph it
         env:
           # Through the environment rather than straight into the script: the input is text
           # somebody typed, and it has spaces in it.
           WANTED: ${{ inputs.simulator }}
+          WANTED_APP: ${{ inputs.app }}
         run: |
           set -euo pipefail
-          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/MiamiRescue.app"
-          test -d "$APP"
 
           # `last` takes the newest runtime, because simctl lists them oldest first. An empty
           # list gives null, which `// empty` turns into "", which the check below catches.
@@ -103,49 +120,65 @@ jobs:
 
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "$APP"
 
-          # h264, not the default HEVC: this gets watched on Windows, where HEVC is a paid
-          # codec and the file would simply refuse to open. The extension is .mov because
-          # that is honestly what simctl writes -- a QuickTime container either way, and
-          # calling it .mp4 only misleads Windows into choosing the wrong player for it.
-          REC="$RUNNER_TEMP/session.mov"
-          LOG="$RUNNER_TEMP/app.log"
-          xcrun simctl io "$UDID" recordVideo --codec h264 --force "$REC" &
-          REC_PID=$!
-          xcrun simctl spawn "$UDID" log stream --style compact --level debug \
-            --predicate 'processImagePath CONTAINS "MiamiRescue"' > "$LOG" 2>&1 &
-          LOG_PID=$!
+          while read -r NAME SCHEME PRODUCT BUNDLE; do
+            [ -n "${NAME:-}" ] || continue
+            case "$WANTED_APP" in both) ;; "$NAME") ;; *) continue ;; esac
+            echo "::group::$NAME"
 
-          # On EXIT, so a crash still leaves a film of the crash -- which is the only run where
-          # the film is really worth having. recordVideo needs INT, not TERM: TERM leaves the
-          # mp4 unfinalised and unplayable.
-          finish() {
-            kill -INT "$REC_PID" 2>/dev/null || true
-            wait "$REC_PID" 2>/dev/null || true
-            kill "$LOG_PID" 2>/dev/null || true
-          }
-          trap finish EXIT
+            APP="$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/$PRODUCT"
+            test -d "$APP"
+            xcrun simctl install "$UDID" "$APP"
 
-          sleep 2
-          # Keep the process id, so "it opened" and "it opened and fell over" stay different
-          # answers. A crash on launch is by far the likeliest way this breaks.
-          PID=$(xcrun simctl launch "$UDID" "$BUNDLE_ID" | awk -F': ' '{print $2}')
-          echo "launched as pid $PID"
-          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shot-00-launch.png" || true
+            # h264, not the default HEVC: this gets watched on Windows, where HEVC is a paid
+            # codec and the file would simply refuse to open. The extension is .mov because
+            # that is honestly what simctl writes -- a QuickTime container either way, and
+            # calling it .mp4 only misleads Windows into choosing the wrong player for it.
+            REC="$RUNNER_TEMP/$NAME-session.mov"
+            LOG="$RUNNER_TEMP/$NAME-app.log"
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "$REC" &
+            REC_PID=$!
+            xcrun simctl spawn "$UDID" log stream --style compact --level debug \
+              --predicate 'processImagePath CONTAINS "MiamiRescue"' > "$LOG" 2>&1 &
+            LOG_PID=$!
 
-          # Six shots over thirty seconds, checking it is alive between each. The old job only
-          # looked once at twenty seconds, so anything that died at twenty-one passed.
-          for n in 1 2 3 4 5; do
-            sleep 6
-            if ! ps -p "$PID" > /dev/null 2>&1; then
-              echo "::error::The app is no longer running: it fell over about $((n * 6)) seconds in."
-              exit 1
-            fi
-            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shot-0$n-$((n * 6))s.png" || true
-          done
+            # On EXIT, so a crash still leaves a film of the crash -- which is the only run
+            # where the film is really worth having. recordVideo needs INT, not TERM: TERM
+            # leaves the file unfinalised and unplayable.
+            finish() {
+              kill -INT "$REC_PID" 2>/dev/null || true
+              wait "$REC_PID" 2>/dev/null || true
+              kill "$LOG_PID" 2>/dev/null || true
+            }
+            trap finish EXIT
 
-          echo "still running after 30 seconds; $(ls "$RUNNER_TEMP"/shot-*.png | wc -l) screenshots and a film taken"
+            sleep 2
+            # Keep the process id, so "it opened" and "it opened and fell over" stay different
+            # answers. A crash on launch is by far the likeliest way this breaks -- and for the
+            # technician app, a missing MRSiteURL would do exactly that, on purpose.
+            PID=$(xcrun simctl launch "$UDID" "$BUNDLE" | awk -F': ' '{print $2}')
+            echo "launched $NAME as pid $PID"
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/$NAME-00-launch.png" || true
+
+            # Six shots over thirty seconds, checking it is alive between each, so anything
+            # that dies at twenty-one seconds is still caught.
+            for n in 1 2 3 4 5; do
+              sleep 6
+              if ! ps -p "$PID" > /dev/null 2>&1; then
+                echo "::error::$NAME is no longer running: it fell over about $((n * 6)) seconds in."
+                exit 1
+              fi
+              xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/$NAME-0$n-$((n * 6))s.png" || true
+            done
+
+            echo "$NAME still running after 30 seconds"
+            finish
+            trap - EXIT
+            xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+            echo "::endgroup::"
+          done <<< "$APPS"
+
+          echo "$(ls "$RUNNER_TEMP"/*-0*.png | wc -l) screenshots taken"
 
       - name: Crash reports, if it did fall over
         if: failure()
@@ -160,11 +193,11 @@ jobs:
           name: ios-simulator-build
           if-no-files-found: warn
           path: |
-            ${{ runner.temp }}/session.mov
-            ${{ runner.temp }}/shot-*.png
-            ${{ runner.temp }}/app.log
+            ${{ runner.temp }}/*-session.mov
+            ${{ runner.temp }}/*-0*.png
+            ${{ runner.temp }}/*-app.log
             ${{ runner.temp }}/*.ips
-            ${{ runner.temp }}/dd/Build/Products/Release-iphonesimulator/MiamiRescue.app
+            ${{ runner.temp }}/dd/Build/Products/Release-iphonesimulator/*.app
 
   testflight:
     name: Send it to TestFlight
@@ -192,7 +225,7 @@ jobs:
             [ -n "$value" ] || missing="$missing $name"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Not set yet:$missing — add them under Settings → Secrets and variables → Actions."
+            echo "::error::Not set yet:$missing — add them under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 
@@ -216,6 +249,7 @@ jobs:
           APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
           APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WANTED_APP: ${{ inputs.app }}
         run: |
           set -euo pipefail
 
@@ -253,12 +287,17 @@ jobs:
           # -allowProvisioningUpdates lets Xcode create the certificate and profile from the
           # App Store Connect key, so there is no .p12 to export, store or rotate by hand.
           # The run number is the build number, so every upload is higher than the last one.
+          while read -r NAME SCHEME PRODUCT BUNDLE; do
+            [ -n "${NAME:-}" ] || continue
+            case "$WANTED_APP" in both) ;; "$NAME") ;; *) continue ;; esac
+            echo "::group::$NAME -> TestFlight"
+
           xcodebuild archive \
             -project MiamiRescue.xcodeproj \
-            -scheme MiamiRescue \
+            -scheme "$SCHEME" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/MiamiRescue.xcarchive" \
+            -archivePath "$RUNNER_TEMP/$NAME.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_FILE" \
             -authenticationKeyID "$KEY_ID" \
@@ -266,7 +305,7 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            2>&1 | tee "$RUNNER_TEMP/archive.log"
+            2>&1 | tee "$RUNNER_TEMP/$NAME-archive.log"
 
           cp ExportOptions.plist "$RUNNER_TEMP/export.plist"
           plutil -replace teamID -string "$TEAM_ID" "$RUNNER_TEMP/export.plist"
@@ -274,14 +313,17 @@ jobs:
           # This both signs and uploads: destination=upload in the plist. Apple's rejection
           # reasons, when there are any, land in this log and nowhere else.
           xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/MiamiRescue.xcarchive" \
-            -exportPath "$RUNNER_TEMP/export" \
+            -archivePath "$RUNNER_TEMP/$NAME.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export-$NAME" \
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_FILE" \
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER_ID" \
-            2>&1 | tee "$RUNNER_TEMP/export.log"
+            2>&1 | tee "$RUNNER_TEMP/$NAME-export.log"
+
+            echo "::endgroup::"
+          done <<< "$APPS"
 
           echo "Uploaded build ${{ github.run_number }}. It shows up in TestFlight once Apple finishes processing it, usually within the hour."
 
@@ -293,5 +335,5 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           path: |
-            ${{ runner.temp }}/archive.log
-            ${{ runner.temp }}/export.log
+            ${{ runner.temp }}/*-archive.log
+            ${{ runner.temp }}/*-export.log
