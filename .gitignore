@@ -20,3 +20,13 @@ android/.gradle/
 android/app/build/
 android/.keystore-password
 android/*.idsig
+
+# iOS app shell. The Xcode project is generated from ios/project.yml by XcodeGen, so the
+# 60,000-line project.pbxproj never lands in a diff or a merge conflict.
+ios/*.xcodeproj/
+ios/*.xcworkspace/
+ios/DerivedData/
+ios/build/
+ios/*.xcarchive
+ios/*.ipa
+ios/*.p8

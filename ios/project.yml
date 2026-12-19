@@ -1,0 +1,62 @@
+# The Xcode project is generated from this file rather than committed, so there is no 60,000-line
+# project.pbxproj to merge-conflict over. Run `xcodegen generate` in this folder (or let the
+# iOS workflow do it) and MiamiRescue.xcodeproj appears.
+name: MiamiRescue
+
+options:
+  minimumXcodeGenVersion: "2.42.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Signing is decided entirely on the xcodebuild command line: the simulator build needs
+    # none at all, and the TestFlight build gets the team from a secret. Nothing here should
+    # tie the project to one particular Apple account.
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  MiamiRescue:
+    type: application
+    platform: iOS
+    sources:
+      - path: MiamiRescue
+        excludes:
+          # Belongs to the bundle, not to the copy-resources phase: INFOPLIST_FILE places it.
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_NAME: MiamiRescue
+        # The same identifier as the Android app. It can never be changed once a build has
+        # been uploaded, so it is deliberately the company's domain reversed and nothing else.
+        PRODUCT_BUNDLE_IDENTIFIER: com.miamirescue247.app
+        INFOPLIST_FILE: MiamiRescue/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Flare
+        # iPhone and iPad: the site is responsive already, so there is nothing to gain by
+        # refusing to run on a tablet.
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: "NO"
+
+schemes:
+  MiamiRescue:
+    build:
+      targets:
+        MiamiRescue: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

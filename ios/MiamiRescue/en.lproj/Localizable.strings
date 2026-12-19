@@ -1,0 +1,9 @@
+/* The only words the app itself says. Everything else is the website. */
+
+"offline.title"  = "No connection";
+"offline.detail" = "Miami Rescue needs a signal to load. Check your connection and try again.";
+"offline.retry"  = "Try again";
+"offline.again"  = "We could not reach Miami Rescue. Check your connection and try again, or call us.";
+
+"alert.ok"     = "OK";
+"alert.cancel" = "Cancel";

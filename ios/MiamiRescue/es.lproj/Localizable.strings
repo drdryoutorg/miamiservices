@@ -1,0 +1,10 @@
+/* Las únicas palabras que dice la app. Todo lo demás viene del sitio web.
+   Tratamiento de usted, igual que el resto de la aplicación. */
+
+"offline.title"  = "Sin conexión";
+"offline.detail" = "Miami Rescue necesita señal para cargar. Revise su conexión e intente de nuevo.";
+"offline.retry"  = "Reintentar";
+"offline.again"  = "No pudimos conectar con Miami Rescue. Revise su conexión e intente de nuevo, o llámenos.";
+
+"alert.ok"     = "OK";
+"alert.cancel" = "Cancelar";

@@ -1,0 +1,215 @@
+name: iOS app
+
+# macOS runners bill at ten times the rate of Linux ones on a private repository, so this never
+# runs on a push. Start it by hand from the Actions tab when you want a build.
+on:
+  workflow_dispatch:
+    inputs:
+      simulator:
+        description: Simulator to launch it on
+        default: iPhone 17 Pro Max
+        required: false
+      testflight:
+        description: Also send it to TestFlight (needs the Apple secrets)
+        type: boolean
+        default: false
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned, and checked against its hash: this is a third-party binary we hand the project to.
+  XCODEGEN_VERSION: "2.49.1"
+  XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+  BUNDLE_ID: com.miamirescue247.app
+
+jobs:
+  simulator:
+    name: Build it and prove it opens
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch XcodeGen
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          # No signing at all: a simulator build needs no Apple account, which is the whole
+          # reason this job can run before anybody has one.
+          xcodebuild build \
+            -project MiamiRescue.xcodeproj \
+            -scheme MiamiRescue \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Check the site itself is up
+        run: |
+          set -euo pipefail
+          # Separates "our app is broken" from "the site was down when we looked", which is the
+          # one thing a screenshot on its own can never tell you.
+          code=$(curl -s -o "$RUNNER_TEMP/page.html" -w '%{http_code}' \
+            https://request.miamiservices.duckdns.org/)
+          echo "the site answered $code"
+          test "$code" = "200"
+          grep -qi '<title' "$RUNNER_TEMP/page.html"
+
+      - name: Launch it on a phone and take a picture
+        env:
+          # Through the environment rather than straight into the script: the input is text
+          # somebody typed, and it has spaces in it.
+          WANTED: ${{ inputs.simulator }}
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/MiamiRescue.app"
+          test -d "$APP"
+
+          # `last` takes the newest runtime, because simctl lists them oldest first. An empty
+          # list gives null, which `// empty` turns into "", which the check below catches.
+          DEVICES=$RUNNER_TEMP/devices.json
+          xcrun simctl list devices available -j > "$DEVICES"
+          UDID=$(jq -r --arg want "$WANTED" \
+            '[.devices[][] | select(.name == $want)] | last | .udid // empty' "$DEVICES")
+
+          if [ -z "$UDID" ]; then
+            echo "::warning::No '$WANTED' on this runner; using the newest iPhone instead."
+            UDID=$(jq -r \
+              '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid // empty' "$DEVICES")
+          fi
+          test -n "$UDID"
+          xcrun simctl list devices available | grep "$UDID"
+
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+
+          # Keep the process id, so "it opened" and "it opened and fell over" stay different
+          # answers. A crash on launch is by far the likeliest way this breaks.
+          PID=$(xcrun simctl launch "$UDID" "$BUNDLE_ID" | awk -F': ' '{print $2}')
+          echo "launched as pid $PID"
+          sleep 20
+
+          if ! ps -p "$PID" > /dev/null 2>&1; then
+            echo "::error::The app is no longer running: it crashed after launch."
+            exit 1
+          fi
+
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/launched.png"
+          echo "still running after 20 seconds, screenshot taken"
+
+      - name: Crash reports, if it did fall over
+        if: failure()
+        run: |
+          ls -la ~/Library/Logs/DiagnosticReports/ 2>/dev/null || echo "none"
+          cp ~/Library/Logs/DiagnosticReports/*.ips "$RUNNER_TEMP/" 2>/dev/null || true
+
+      - name: Keep the build, the screenshot and anything that went wrong
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-build
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/launched.png
+            ${{ runner.temp }}/*.ips
+            ${{ runner.temp }}/dd/Build/Products/Release-iphonesimulator/MiamiRescue.app
+
+  testflight:
+    name: Send it to TestFlight
+    needs: simulator
+    if: ${{ inputs.testflight }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the Apple secrets are actually set
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          for name in APPSTORE_KEY_ID APPSTORE_ISSUER_ID APPSTORE_PRIVATE_KEY APPLE_TEAM_ID; do
+            eval "value=\${$name}"
+            [ -n "$value" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not set yet:$missing — add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Fetch XcodeGen
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+
+      - name: Archive, sign and upload
+        working-directory: ios
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          KEY_FILE="$RUNNER_TEMP/AuthKey_$APPSTORE_KEY_ID.p8"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$APPSTORE_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          # -allowProvisioningUpdates lets Xcode create the certificate and profile from the
+          # App Store Connect key, so there is no .p12 to export, store or rotate by hand.
+          xcodebuild archive \
+            -project MiamiRescue.xcodeproj \
+            -scheme MiamiRescue \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/MiamiRescue.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_FILE" \
+            -authenticationKeyID "$APPSTORE_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+          # The run number is the build number, so every upload is higher than the last one.
+          cp ExportOptions.plist "$RUNNER_TEMP/export.plist"
+          plutil -replace teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/export.plist"
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/MiamiRescue.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_FILE" \
+            -authenticationKeyID "$APPSTORE_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID"
+
+          echo "Uploaded build ${{ github.run_number }}. It shows up in TestFlight once Apple finishes processing it, usually within the hour."
