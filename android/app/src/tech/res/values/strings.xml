@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Overrides the copy in src/main for the technician app.
+
+    This is the app's half of Digital Asset Links: it names the site this app claims to be, and
+    the site names this app's signing fingerprint back. Both halves must agree or Android stops
+    trusting the pairing and the app opens with a browser address bar instead of full screen.
+
+    The site here is the app. domain, not request.: technician links are built from
+    STAFF_BASE_URL, and that is where /app and /t/<token> are served.
+-->
+<resources>
+  <string name="assetStatements">
+    [{
+        \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+        \"target\": {
+            \"namespace\": \"web\",
+            \"site\": \"https://app.miamiservices.duckdns.org\"
+        }
+    }]
+  </string>
+</resources>

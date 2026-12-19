@@ -30,3 +30,4 @@ ios/build/
 ios/*.xcarchive
 ios/*.ipa
 ios/*.p8
+android/local.properties

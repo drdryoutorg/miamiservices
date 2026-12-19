@@ -1,9 +1,22 @@
-# Releasing the Android app
+# Releasing the Android apps
 
-The app is a Trusted Web Activity: a thin Android shell around
-`https://request.miamiservices.duckdns.org/`. It holds no app logic, so shipping a change to the
-site does **not** need a new build. A build is only needed when the domain, the app name, the
-icon, or the Android project itself changes.
+Two apps come out of one Gradle project, as product flavours:
+
+| Flavour | Package | Opens | Notifications |
+|---|---|---|---|
+| `customer` | `com.miamirescue247.app` | `request.…/` | off |
+| `tech` | `com.miamirescue247.tech` | `app.…/app` | on |
+
+Both are Trusted Web Activities: thin Android shells around the live site, holding no app logic.
+Shipping a change to the site does **not** need a new build. A build is only needed when a
+domain, an app name, an icon, or the Android project itself changes.
+
+They share the manifest, the Java, the Gradle wrapper and **the same signing key** — one key can
+sign any number of apps, and it keeps the backup story to a single file. What differs is in the
+`apps` map at the top of `android/app/build.gradle`, plus the icons in `android/app/src/tech/res`.
+
+The technician app points at the **`app.` domain**, not `request.`, because technician links are
+built from `STAFF_BASE_URL` and that is where `/app` and `/t/<token>` are served.
 
 There are two workflows, and the split is the point.
 
@@ -20,14 +33,16 @@ it even fails on purpose if the APK it built turns out to carry a signature bloc
 
 1. **Actions** → **Android release (signed)** → **Run workflow**, on `main`.
 2. The run stops at **Review deployments** and waits. Approve it.
-3. When it finishes, the signed APK is on the run page under **Artifacts**, named
-   `android-signed-<run number>`.
+3. When it finishes, **both** signed APKs are on the run page under **Artifacts**, named
+   `android-signed-<run number>`: `miami-rescue-customer.apk` and `miami-rescue-tech.apk`.
 
-Send Ernesto the `.apk`. Not over WhatsApp, which blocks the file type — email or a Drive link.
-On the phone he taps it and allows "install unknown apps" for whatever delivered it.
+Send the right one. Not over WhatsApp, which blocks the file type — email or a Drive link. On
+the phone they tap it and allow "install unknown apps" for whatever delivered it. The two apps
+have different packages, so both can be installed side by side; the customer icon is red and the
+technician one is dark, so they are told apart at a glance.
 
-The `.aab` in the same artifact is **unsigned and not usable yet**. It is there for the Play
-plan below; `apksigner` cannot sign an AAB at all.
+The `.aab` files in the same artifact are **unsigned and not usable yet**. They are there for the
+Play plan below; `apksigner` cannot sign an AAB at all.
 
 ### What the approval gate is actually protecting
 
@@ -38,10 +53,10 @@ it is not that it has been told not to look, it is that there is nothing for it 
 
 ## The fingerprint check
 
-Near the end of a signed build, the **Who signed it** step reads the certificate out of the APK
-it just signed and compares it with the `sha256_cert_fingerprints` published at
-`.well-known/assetlinks.json` on the live site. If they differ, the job fails and no artifact is
-produced.
+During a signed build, each app's certificate is read back out of the APK that was just signed
+and compared with the `sha256_cert_fingerprints` published at `.well-known/assetlinks.json` on
+**that app's own host** — `request.…` for the customer app, `app.…` for the technician one. If
+either differs, the job fails and no artifact is produced for either.
 
 This exists because the failure it catches is silent. An APK signed with a key the site does not
 vouch for still installs and still runs. It just opens with a browser address bar across the
@@ -63,12 +78,14 @@ safe to leave in place. Never ship an artifact from a run with it ticked.
 
 Moving to `miamirescue247.com` means all of this, in order:
 
-1. Serve `.well-known/assetlinks.json` on the new host with the **same** fingerprint above.
-2. Change `hostName` in `android/app/build.gradle` and `android/twa-manifest.json`.
-3. Change `ASSETLINKS_URL` in `.github/workflows/android-release.yml` — it is in one place at
-   the top of the file for exactly this reason.
-4. Make a new signed build and give Ernesto the new APK. The old one keeps pointing at the old
-   domain, because the URL is compiled into it.
+1. Serve `.well-known/assetlinks.json` on both new hosts, listing **both packages** with the
+   same fingerprint above.
+2. Change `hostName` in the `apps` map in `android/app/build.gradle`, and the site in
+   `android/app/src/tech/res/values/strings.xml`, and `android/twa-manifest.json`.
+3. Change the `APPS` list in `.github/workflows/android-release.yml` — it is one block at the
+   top of the file for exactly this reason.
+4. Make a new signed build and hand out the new APKs. The old ones keep pointing at the old
+   domains, because the URL is compiled into them.
 
 ## Where the key lives
 

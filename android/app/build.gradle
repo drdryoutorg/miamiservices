@@ -20,41 +20,56 @@ plugins {
     id 'com.android.application'
 }
 
-def twaManifest = [
-    applicationId: 'com.miamirescue247.app',
-    hostName: 'request.miamiservices.duckdns.org', // The domain being opened in the TWA.
-    launchUrl: '/', // The start path for the TWA. Must be relative to the domain.
-    name: 'Miami Rescue 24/7', // The application name.
-    launcherName: 'Miami Rescue', // The name shown on the Android Launcher.
+// Everything the two apps agree on. Bubblewrap generates a single map; this keeps its shape so
+// the file still reads like the generated one, while letting a second app differ where it must.
+def shared = [
     themeColor: '#171B21', // The color used for the status bar.
-    themeColorDark: '#171B21', // The color used for the dark status bar.
-    navigationColor: '#171B21', // The color used for the navigation bar.
-    navigationColorDark: '#171B21', // The color used for the dark navbar.
-    navigationDividerColor: '#171B21', // The navbar divider color.
-    navigationDividerColorDark: '#171B21', // The dark navbar divider color.
+    themeColorDark: '#171B21',
+    navigationColor: '#171B21',
+    navigationColorDark: '#171B21',
+    navigationDividerColor: '#171B21',
+    navigationDividerColorDark: '#171B21',
     backgroundColor: '#171B21', // The color used for the splash screen background.
-    enableNotifications: false, // Set to true to enable notification delegation.
-    // Every shortcut must include the following fields:
-    // - name: String that will show up in the shortcut.
-    // - short_name: Shorter string used if |name| is too long.
-    // - url: Absolute path of the URL to launch the app with (e.g '/create').
-    // - icon: Name of the resource in the drawable folder to use as an icon.
     shortcuts: [],
-    // The duration of fade out animation in milliseconds to be played when removing splash screen.
     splashScreenFadeOutDuration: 300,
-    generatorApp: 'bubblewrap-cli', // Application that generated the Android Project
-    // The fallback strategy for when Trusted Web Activity is not available. Possible values are
-    // 'customtabs' and 'webview'.
+    generatorApp: 'bubblewrap-cli',
+    // The fallback strategy for when Trusted Web Activity is not available.
     fallbackType: 'customtabs',
     enableSiteSettingsShortcut: 'true',
     orientation: 'default',
+]
+
+// Two apps out of one project, rather than two copies of the project. They share the manifest,
+// the Java, the Gradle wrapper and the signing; they differ in the five lines below plus their
+// icons, which live in src/<flavor>/res.
+def apps = [
+    customer: shared + [
+        applicationId: 'com.miamirescue247.app',
+        hostName: 'request.miamiservices.duckdns.org',
+        launchUrl: '/',
+        name: 'Miami Rescue 24/7',
+        launcherName: 'Miami Rescue',
+        // The customer app sends no notifications, so the delegation service stays switched off.
+        enableNotifications: false,
+    ],
+    tech: shared + [
+        applicationId: 'com.miamirescue247.tech',
+        // The app. domain, not request.: technician links are built from STAFF_BASE_URL, and
+        // that is where /app and /t/<token> are actually served.
+        hostName: 'app.miamiservices.duckdns.org',
+        launchUrl: '/app',
+        name: 'Miami Rescue Jobs',
+        launcherName: 'My jobs',
+        // On: this is how a technician gets job alerts. Chrome does the push, the delegation
+        // service shows it under this app's name. No Firebase and no server change.
+        enableNotifications: true,
+    ],
 ]
 
 android {
     compileSdkVersion 36
     namespace "com.miamirescue247.app"
     defaultConfig {
-        applicationId "com.miamirescue247.app"
         minSdkVersion 24
         targetSdkVersion 36
         // Overridable from the command line so CI can stamp each build, because Android will
@@ -63,91 +78,84 @@ android {
         versionCode project.hasProperty('appVersionCode') ? project.property('appVersionCode').toInteger() : 1
         versionName project.hasProperty('appVersionName') ? project.property('appVersionName') : "1.0.0"
 
-        // The name for the application
-        resValue "string", "appName", twaManifest.name
-
-        // The name for the application on the Android Launcher
-        resValue "string", "launcherName", twaManifest.launcherName
-
-        // The URL that will be used when launching the TWA from the Android Launcher
-        def launchUrl = "https://" + twaManifest.hostName + twaManifest.launchUrl
-        resValue "string", "launchUrl", launchUrl
-
-        
-
-        
-
-        
-            // This is used by Meta Quest.
-            resValue "string", "fullScopeUrl", 'https://request.miamiservices.duckdns.org/'
-        
-
-        
-
-        // The hostname is used when building the intent-filter, so the TWA is able to
-        // handle Intents to open host url of the application.
-        resValue "string", "hostName", twaManifest.hostName
-
         // This attribute sets the status bar color for the TWA. It can be either set here or in
         // `res/values/colors.xml`. Setting in both places is an error and the app will not
         // compile. If not set, the status bar color defaults to #FFFFFF - white.
-        resValue "color", "colorPrimary", twaManifest.themeColor
+        resValue "color", "colorPrimary", shared.themeColor
 
         // This attribute sets the dark status bar color for the TWA. It can be either set here or in
         // `res/values/colors.xml`. Setting in both places is an error and the app will not
         // compile. If not set, the status bar color defaults to #000000 - white.
-        resValue "color", "colorPrimaryDark", twaManifest.themeColorDark
+        resValue "color", "colorPrimaryDark", shared.themeColorDark
 
         // This attribute sets the navigation bar color for the TWA. It can be either set here or
         // in `res/values/colors.xml`. Setting in both places is an error and the app will not
         // compile. If not set, the navigation bar color defaults to #FFFFFF - white.
-        resValue "color", "navigationColor", twaManifest.navigationColor
+        resValue "color", "navigationColor", shared.navigationColor
 
         // This attribute sets the dark navigation bar color for the TWA. It can be either set here
         // or in `res/values/colors.xml`. Setting in both places is an error and the app will not
         // compile. If not set, the navigation bar color defaults to #000000 - black.
-        resValue "color", "navigationColorDark", twaManifest.navigationColorDark
+        resValue "color", "navigationColorDark", shared.navigationColorDark
 
         // This attribute sets the navbar divider color for the TWA. It can be either 
         // set here or in `res/values/colors.xml`. Setting in both places is an error and the app 
         // will not compile. If not set, the divider color defaults to #00000000 - transparent.
-        resValue "color", "navigationDividerColor", twaManifest.navigationDividerColor
+        resValue "color", "navigationDividerColor", shared.navigationDividerColor
 
         // This attribute sets the dark navbar divider color for the TWA. It can be either 
         // set here or in `res/values/colors.xml`. Setting in both places is an error and the 
         //app will not compile. If not set, the divider color defaults to #000000 - black.
-        resValue "color", "navigationDividerColorDark", twaManifest.navigationDividerColorDark
+        resValue "color", "navigationDividerColorDark", shared.navigationDividerColorDark
 
         // Sets the color for the background used for the splash screen when launching the
         // Trusted Web Activity.
-        resValue "color", "backgroundColor", twaManifest.backgroundColor
+        resValue "color", "backgroundColor", shared.backgroundColor
 
         // Defines a provider authority for the Splash Screen
-        resValue "string", "providerAuthority", twaManifest.applicationId + '.fileprovider'
 
-        // The enableNotification resource is used to enable or disable the
-        // TrustedWebActivityService, by changing the android:enabled and android:exported
-        // attributes
-        resValue "bool", "enableNotification", twaManifest.enableNotifications.toString()
-
-        twaManifest.shortcuts.eachWithIndex { shortcut, index ->
+        shared.shortcuts.eachWithIndex { shortcut, index ->
             resValue "string", "shortcut_name_$index", "$shortcut.name"
             resValue "string", "shortcut_short_name_$index", "$shortcut.short_name"
         }
 
         // The splashScreenFadeOutDuration resource is used to set the duration of fade out animation in milliseconds
         // to be played when removing splash screen. The default is 0 (no animation).
-        resValue "integer", "splashScreenFadeOutDuration", twaManifest.splashScreenFadeOutDuration.toString()
+        resValue "integer", "splashScreenFadeOutDuration", shared.splashScreenFadeOutDuration.toString()
 
-        resValue "string", "generatorApp", twaManifest.generatorApp
+        resValue "string", "generatorApp", shared.generatorApp
 
-        resValue "string", "fallbackType", twaManifest.fallbackType
+        resValue "string", "fallbackType", shared.fallbackType
 
-        resValue "bool", "enableSiteSettingsShortcut", twaManifest.enableSiteSettingsShortcut
-        resValue "string", "orientation", twaManifest.orientation
+        resValue "bool", "enableSiteSettingsShortcut", shared.enableSiteSettingsShortcut
+        resValue "string", "orientation", shared.orientation
 
         
     }
+    flavorDimensions 'audience'
+    productFlavors {
+        customer { dimension 'audience' }
+        tech { dimension 'audience' }
+    }
+
+    // Driven from the maps above: everything that differs between the two apps is applied here,
+    // so the difference lives in one place instead of being spread through the file.
+    productFlavors.all { flavor ->
+        def m = apps[flavor.name]
+        flavor.applicationId = m.applicationId
+
+        flavor.resValue "string", "appName", m.name
+        flavor.resValue "string", "launcherName", m.launcherName
+        flavor.resValue "string", "launchUrl", "https://" + m.hostName + m.launchUrl
+        flavor.resValue "string", "fullScopeUrl", "https://" + m.hostName + "/"
+        // Used to build the intent-filter, so the app can open its own host's links.
+        flavor.resValue "string", "hostName", m.hostName
+        flavor.resValue "string", "providerAuthority", m.applicationId + '.fileprovider'
+        // Switches the TrustedWebActivityService on or off, through android:enabled and
+        // android:exported on the service in the manifest.
+        flavor.resValue "bool", "enableNotification", m.enableNotifications.toString()
+    }
+
     buildTypes {
         release {
             minifyEnabled true
@@ -162,9 +170,12 @@ android {
     }
 }
 
+// Neither app declares a shortcut, so this writes an empty file. Kept because it is how
+// Bubblewrap regenerates shortcuts.xml, and because a shortcut names the package it opens --
+// which, now that there are two packages, would have to be made per-flavor first.
 task generateShorcutsFile {
-    assert twaManifest.shortcuts.size() < 5, "You can have at most 4 shortcuts."
-    twaManifest.shortcuts.eachWithIndex { s, i ->
+    assert shared.shortcuts.size() < 5, "You can have at most 4 shortcuts."
+    shared.shortcuts.eachWithIndex { s, i ->
         assert s.name != null, 'Missing `name` in shortcut #' + i
         assert s.short_name != null, 'Missing `short_name` in shortcut #' + i
         assert s.url != null, 'Missing `icon` in shortcut #' + i
@@ -178,7 +189,7 @@ task generateShorcutsFile {
 
     xmlMarkup
         .'shortcuts'('xmlns:android': 'http://schemas.android.com/apk/res/android') {
-            twaManifest.shortcuts.eachWithIndex { s, i ->
+            shared.shortcuts.eachWithIndex { s, i ->
                 'shortcut'(
                         'android:shortcutId': 'shortcut' + i,
                         'android:enabled': 'true',
@@ -187,8 +198,8 @@ task generateShorcutsFile {
                         'android:shortcutLongLabel': '@string/shortcut_name_' + i) {
                     'intent'(
                             'android:action': 'android.intent.action.MAIN',
-                            'android:targetPackage': twaManifest.applicationId,
-                            'android:targetClass': twaManifest.applicationId + '.LauncherActivity',
+                            'android:targetPackage': apps.customer.applicationId,
+                            'android:targetClass': apps.customer.applicationId + '.LauncherActivity',
                             'android:data': s.url)
                     'categories'('android:name': 'android.intent.category.LAUNCHER')
                 }
