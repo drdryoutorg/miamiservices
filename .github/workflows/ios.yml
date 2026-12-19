@@ -237,10 +237,17 @@ jobs:
             exit 1
           }
 
-          # CODE_SIGN_IDENTITY: without it the project has no identity set, so automatic signing
-          # asks Apple for an *iOS App Development* profile. Those are tied to registered devices,
-          # and a team with no devices cannot be issued one -- which is the failure this hit, and
-          # it names neither signing nor distribution. Distribution profiles need no devices.
+          # CODE_SIGNING_ALLOWED=NO, and the export below does all the signing instead.
+          #
+          # Under automatic signing Xcode insists the *archive* is signed for development and
+          # only re-signs for distribution on export. A development profile is issued against
+          # registered devices, so a team that owns no devices cannot get one, and the archive
+          # fails with "your team has no devices" -- an error about signing policy wearing the
+          # costume of an error about hardware. Overriding the identity does not help either:
+          # Xcode rejects that as a conflict with automatic signing.
+          #
+          # So nothing is signed here. The export step asks for an App Store distribution
+          # profile, which needs no devices, and signs the app on the way out.
           # -allowProvisioningUpdates lets Xcode create the certificate and profile from the
           # App Store Connect key, so there is no .p12 to export, store or rotate by hand.
           # The run number is the build number, so every upload is higher than the last one.
@@ -255,7 +262,7 @@ jobs:
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
+            CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             2>&1 | tee "$RUNNER_TEMP/archive.log"
 
