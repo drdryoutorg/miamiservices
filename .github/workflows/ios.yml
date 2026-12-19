@@ -105,9 +105,11 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
 
-          # h264 in an .mp4, not the default HEVC .mov: this gets watched on Windows, where
-          # HEVC is a paid codec and the file would simply refuse to open.
-          REC="$RUNNER_TEMP/session.mp4"
+          # h264, not the default HEVC: this gets watched on Windows, where HEVC is a paid
+          # codec and the file would simply refuse to open. The extension is .mov because
+          # that is honestly what simctl writes -- a QuickTime container either way, and
+          # calling it .mp4 only misleads Windows into choosing the wrong player for it.
+          REC="$RUNNER_TEMP/session.mov"
           LOG="$RUNNER_TEMP/app.log"
           xcrun simctl io "$UDID" recordVideo --codec h264 --force "$REC" &
           REC_PID=$!
@@ -158,7 +160,7 @@ jobs:
           name: ios-simulator-build
           if-no-files-found: warn
           path: |
-            ${{ runner.temp }}/session.mp4
+            ${{ runner.temp }}/session.mov
             ${{ runner.temp }}/shot-*.png
             ${{ runner.temp }}/app.log
             ${{ runner.temp }}/*.ips
