@@ -182,12 +182,23 @@ jobs:
           rm -f "$RUNNER_TEMP/release.keystore"
           echo "keystore removed from the runner"
 
+      - name: Collect what ships
+        if: success()
+        run: |
+          set -euo pipefail
+          # Gathered into one directory first, because upload-artifact lays files out relative
+          # to their common ancestor: handed two absolute paths from different trees, it buries
+          # the APK under _temp/ and the AAB under a copy of the whole repository path.
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$RUNNER_TEMP/app-release-signed.apk" "$RUNNER_TEMP/out/"
+          cp app/build/outputs/bundle/release/app-release.aab \
+             "$RUNNER_TEMP/out/app-release-unsigned.aab"
+          ls -la "$RUNNER_TEMP/out"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: android-signed-${{ github.run_number }}
           if-no-files-found: error
           retention-days: 90
-          path: |
-            ${{ runner.temp }}/app-release-signed.apk
-            android/app/build/outputs/bundle/release/app-release.aab
+          path: ${{ runner.temp }}/out/*

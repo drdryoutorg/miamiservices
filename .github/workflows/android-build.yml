@@ -73,11 +73,19 @@ jobs:
           fi
           echo "no signature block, as expected"
 
+      - name: Collect what came out
+        run: |
+          set -euo pipefail
+          # One directory, so the download is two files rather than two trees to dig through.
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/out/"
+          cp app/build/outputs/bundle/release/app-release.aab \
+             "$RUNNER_TEMP/out/app-release-unsigned.aab"
+          ls -la "$RUNNER_TEMP/out"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-unsigned-${{ github.run_number }}
           if-no-files-found: error
           retention-days: 14
-          path: |
-            android/app/build/outputs/apk/release/app-release-unsigned.apk
-            android/app/build/outputs/bundle/release/app-release.aab
+          path: ${{ runner.temp }}/out/*
