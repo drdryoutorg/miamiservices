@@ -399,8 +399,16 @@ function initialLang() {
   return (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en";
 }
 
+// Settled and declared on the document at import time, before React's first paint rather than
+// in an effect after it. Chrome decides whether to offer -- or silently apply -- a translation
+// from what the document claims to be while it is first reading it. Shipping index.html as
+// lang="en" and correcting it one frame later is enough for it to translate a page that is
+// already in the reader's language, which is where the flash of Spanish came from.
+const FIRST_LANG = initialLang();
+if (typeof document !== "undefined") document.documentElement.lang = FIRST_LANG;
+
 export function useLang(preferred) {
-  const [lang, setLangState] = useState(initialLang);
+  const [lang, setLangState] = useState(FIRST_LANG);
   useEffect(() => {
     if (preferred && !store.get("mr-lang")) setLangState(preferred);
   }, [preferred]);

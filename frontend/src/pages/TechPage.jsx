@@ -347,7 +347,7 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
         {open.map((job) => (
           <article key={job.id} className={`overflow-hidden rounded-xl border border-line bg-surface ${fresh.has(job.id) ? "animate-arrive motion-reduce:animate-none" : ""}`}>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <span className="text-lg font-bold tabular-nums">{job.code}</span>
+              <span translate="no" className="notranslate text-lg font-bold tabular-nums">{job.code}</span>
               <StatusPill status={job.status} label={label(job.status)} />
             </div>
             <div className="space-y-4 p-4">
@@ -355,8 +355,10 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
                 <p className="flex items-center gap-2 text-[15px] font-semibold text-tide">
                   <TradeIcon trade={job.trade} size={18} /> {lang === "es" ? job.service.name_es : job.service.name_en}
                 </p>
-                <p className="mt-2 text-xl font-semibold leading-snug">{job.address}</p>
-                <p className="mt-1 text-[17px] text-muted">{job.customer_name}</p>
+                {/* Never translated. A street name run through Chrome's auto-translate is a
+                    technician sent to the wrong place, and a person's name is not a phrase. */}
+                <p translate="no" className="notranslate mt-2 text-xl font-semibold leading-snug">{job.address}</p>
+                <p translate="no" className="notranslate mt-1 text-[17px] text-muted">{job.customer_name}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -400,7 +402,7 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
             <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
               {closed.map((j) => (
                 <li key={j.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <span className="min-w-0"><span className="font-semibold">{j.code}</span> <span className="text-muted">{j.address}</span></span>
+                  <span translate="no" className="notranslate min-w-0"><span className="font-semibold">{j.code}</span> <span className="text-muted">{j.address}</span></span>
                   <span className="shrink-0 text-sm text-muted">{timeOf(j.done_at, lang)}</span>
                 </li>
               ))}
