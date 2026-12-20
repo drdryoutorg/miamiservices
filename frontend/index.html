@@ -1,9 +1,28 @@
 <!doctype html>
-<html lang="en" class="min-h-full box-border pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] scroll-pt-[env(safe-area-inset-top,0px)]">
+<html lang="en" translate="no" class="notranslate min-h-full box-border pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] scroll-pt-[env(safe-area-inset-top,0px)]">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#171B21" />
+    <!--
+      Chrome's auto-translate is switched off for this site, on purpose.
+
+      The page already ships English and Spanish and switches between them itself, so a machine
+      translation on top could only be a second-hand copy of something we already wrote. What it
+      actually did was damage: it read the "ES" and "EN" buttons as Spanish words (es = "is",
+      en = "in") and rewrote the language switcher into "IS / IN" -- breaking the one control a
+      reader uses to escape a page in the wrong language. It would also translate street names,
+      which is a technician sent to the wrong address.
+
+      The cost is real and worth naming: a reader who speaks neither English nor Spanish -- Creole
+      and Portuguese are both common here -- can no longer have Chrome translate this page. The
+      answer to that is a third language in src/lib/i18n.js, not a machine guessing at addresses.
+
+      The meta tag stops Chrome offering it; translate="no" on <html> covers engines that read the
+      attribute instead. Individual translate="no" marks in the app are kept as well, so the ones
+      that must never be translated stay safe if this is ever lifted.
+    -->
+    <meta name="google" content="notranslate" />
     <title>Miami Rescue 24/7</title>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
