@@ -74,6 +74,22 @@ replaces the expected value with a wrong one, so the job must fail at **Who sign
 input can only ever cause a failure — it cannot let a bad build through — which is why it is
 safe to leave in place. Never ship an artifact from a run with it ticked.
 
+### Adding a new app: the site vouches first
+
+The check reads `assetlinks.json` **from the live host**, not from this repository, because what
+decides whether an app opens without a browser bar is the file actually being served. So a new
+app's package has to be published on its host *before* its first signed build, or that build
+fails — correctly, and confusingly, since the file in the repo already looks right.
+
+Deploys here are manual. Merging the `assetlinks.json` change to `main` publishes nothing. The
+order is: merge it, **deploy it**, confirm it with
+
+```
+curl -s https://app.miamiservices.duckdns.org/.well-known/assetlinks.json | jq '.[].target.package_name'
+```
+
+and only then run the signed build. This is how the technician app's first release failed.
+
 ### When the domain moves
 
 Moving to `miamirescue247.com` means all of this, in order:

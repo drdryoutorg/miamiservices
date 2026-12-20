@@ -125,11 +125,15 @@ jobs:
 
             # Both passwords go in by name of an environment variable, never as an argument:
             # arguments are readable from the process list by anything else on the machine.
+            # v4 signing off on purpose. It writes an extra .apk.idsig next to the APK, which
+            # is only good for `adb install --incremental`; nothing here installs that way, and
+            # the stray file would ride along in the artifact looking like something to keep.
             "$APKSIGNER" sign \
               --ks "$KS" \
               --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
               --ks-key-alias "$ANDROID_KEY_ALIAS" \
               --key-pass env:ANDROID_KEY_PASSWORD \
+              --v4-signing-enabled false \
               --out "$SIGNED" \
               "$ALIGNED"
             "$APKSIGNER" verify "$SIGNED"
