@@ -151,6 +151,9 @@ notes is dead long before anyone reads it, and if two reviewers look, the first 
 - Ernesto can change or clear the code himself, which is the revocation he asked for, applied to
   this one extra door.
 
+**Built.** How to turn it on, off, and what the code can reach:
+[docs/APP-REVIEW.md](APP-REVIEW.md).
+
 It is a separate branch in one function. The real path keeps its single-use and expiry behaviour
 untouched — that behaviour is what makes a short, spoken code safe, and it is not worth weakening
 for this.
