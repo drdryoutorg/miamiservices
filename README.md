@@ -364,6 +364,10 @@ Getting an App Store reviewer into the technician app needs its own door, becaus
 codes are single use and expire in fifteen minutes:
 **[docs/APP-REVIEW.md](docs/APP-REVIEW.md)**.
 
+**[docs/INSTALLING-THE-APPS.md](docs/INSTALLING-THE-APPS.md)** is the one to hand to Ernesto:
+how the apps get onto a phone on either platform, what only he can do in App Store Connect, and
+how a technician is signed in afterwards. Written for him, so it has no commands in it.
+
 ## Technician card (customer side)
 
 From the moment a job is assigned, the customer's tracking page shows who is coming: photo, **first name**,
