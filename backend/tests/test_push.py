@@ -146,3 +146,38 @@ def test_generate_keys_command_makes_working_keys(capsys, monkeypatch, staff, pu
     staff.post(f"/api/tech/{tech_token(tech)}/push", json=Phone("k").sub)
     assert staff.post(f"/api/tech/{tech_token(tech)}/push/test").json() == {"phones": 1}
     assert len(base64.urlsafe_b64decode(keys["VAPID_PUBLIC_KEY"] + "==")) == 65  # what browsers expect
+
+
+def test_iphone_alerts_do_not_depend_on_web_push_being_configured(staff, monkeypatch):
+    """The two transports are separate settings and must stay separately switchable.
+
+    `notify_assignment` used to return early whenever the VAPID keys were absent, which took the
+    iPhone app's alerts down with them -- silently, since nothing logs "I decided not to try".
+    A site running the iPhone app and no Web Push at all is an ordinary configuration, and
+    clearing the VAPID keys should never be a way to stop technicians hearing about jobs.
+    """
+    from app import apns, push
+    from app.models import ApnsDevice, utcnow
+    from app.db import SessionLocal
+
+    # Web Push off, APNs on.
+    monkeypatch.setattr(settings, "vapid_public_key", "")
+    monkeypatch.setattr(settings, "vapid_private_key", "")
+    monkeypatch.setattr(apns, "enabled", lambda: True)
+    assert push.enabled() is False
+
+    tech = make_tech(staff)
+    add_license(staff, tech["id"])
+    with SessionLocal() as db:
+        db.add(ApnsDevice(device_token="ab" * 32, technician_id=tech["id"],
+                          created_at=utcnow(), last_seen_at=utcnow()))
+        db.commit()
+
+    reached = []
+    monkeypatch.setattr(apns, "send", lambda tokens, **kw: (reached.extend(tokens), ([], []))[1])
+
+    job = make_request(staff)
+    jid = job_id_by_code(staff, job["code"])
+    staff.post(f"/api/jobs/{jid}/assign", json={"technician_id": tech["id"]})
+
+    assert reached == ["ab" * 32], "the iPhone was not told, with Web Push switched off"
