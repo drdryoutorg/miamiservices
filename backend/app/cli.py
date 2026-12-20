@@ -105,6 +105,10 @@ def main() -> None:
     test.add_argument("--to", required=True, help="your own phone, e.g. +13055550100")
     test.add_argument("--lang", choices=["en", "es"], default="en")
     test.add_argument("--tech", action="store_true", help="send the technician template instead")
+    dm = sub.add_parser("demo-technician",
+                        help="the standing setup code an App Store reviewer uses, and its invented jobs")
+    dm.add_argument("--code", help="set or change the code, e.g. RVTK-8M2P. Re-seeds the demo jobs.")
+    dm.add_argument("--off", action="store_true", help="clear the code and delete the invented jobs")
     args = parser.parse_args()
 
     if args.cmd == "reconcile-payments":
@@ -128,6 +132,34 @@ def main() -> None:
 
     if args.cmd == "test-whatsapp":
         test_whatsapp(args)
+        return
+
+    if args.cmd == "demo-technician":
+        from . import demo
+        with SessionLocal() as db:
+            if args.off:
+                had = demo.off(db)
+                db.commit()
+                print("Demo access is off." if had else "There was no demo technician to turn off.")
+            elif args.code:
+                try:
+                    tech, shown, seeded = demo.set_up(db, args.code)
+                except ValueError as exc:
+                    raise SystemExit(str(exc))
+                db.commit()
+                print(f"Demo technician #{tech.id} is ready.")
+                print(f"  Setup code: {shown}   (does not expire, and is not used up)")
+                print(f"  Jobs seeded: {seeded}")
+                print("  Put that code in App Review notes. Turn it off after review with --off.")
+            else:
+                st = demo.status(db)
+                if not st["set_up"]:
+                    print("No demo technician. Make one with --code ABCD-EFGH.")
+                else:
+                    state = "on" if st["active"] and st["code"] else "off"
+                    print(f"Demo technician: {st['name']}  ({state})")
+                    print(f"  Setup code: {st['code'] or '(cleared)'}")
+                    print(f"  Invented jobs present: {'yes' if st['has_jobs'] else 'no'}")
         return
 
     with SessionLocal() as db:

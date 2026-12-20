@@ -754,8 +754,12 @@ export default function Technicians({ onAuthError, user }) {
                     <div className="min-w-0">
                       <p className="flex min-w-0 items-center gap-2">
                         <span className="truncate font-semibold">{t.name}</span>
-                        {t.active && t.available === false && <span className="shrink-0 rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-xs font-semibold text-muted">Off duty</span>}
-                        {t.active && !t.areas?.length && <span className="shrink-0 rounded-md bg-st-arrived/10 px-1.5 py-0.5 text-xs font-semibold text-st-arrived">No county</span>}
+                        {t.demo && <span className="shrink-0 rounded-md bg-st-arrived/10 px-1.5 py-0.5 text-xs font-semibold text-st-arrived">App Review demo</span>}
+                        {/* Off duty and no county are deliberate on the demo technician -- they are
+                            two of the locks keeping real work away from it. Showing them as warnings
+                            would read as a colleague to go and fix. */}
+                        {!t.demo && t.active && t.available === false && <span className="shrink-0 rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-xs font-semibold text-muted">Off duty</span>}
+                        {!t.demo && t.active && !t.areas?.length && <span className="shrink-0 rounded-md bg-st-arrived/10 px-1.5 py-0.5 text-xs font-semibold text-st-arrived">No county</span>}
                       </p>
                       <p className="truncate text-sm text-muted">{t.trades.map((tr) => tradeLabel(tr)).join(", ")}{t.areas?.length ? ` in ${t.areas.join(", ")}` : ""}{t.favorites ? `, ♥ ${t.favorites}` : ""}</p>
                       <span className={`mt-1.5 inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold md:hidden ${TONE[st.tone]}`}>{st.label}</span>

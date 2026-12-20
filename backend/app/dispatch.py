@@ -59,7 +59,9 @@ def pick(db: Session, job: Job, cfg: dict) -> tuple[Technician | None, str]:
     if not area:
         return None, "The address isn't in a county we serve, so it needs a manual decision."
     label = trade_label(job.trade)
-    techs = db.scalars(select(Technician).where(Technician.active)).all()
+    # Demo technicians are excluded here rather than filtered later: this is the function that
+    # decides who gets real work, so it is the one place the exclusion has to hold.
+    techs = db.scalars(select(Technician).where(Technician.active, Technician.demo.is_(False))).all()
     covering = [t for t in techs if area in (t.areas or [])]
     if not covering:
         return None, f"No technician is set to cover {area}."

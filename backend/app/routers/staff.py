@@ -52,7 +52,11 @@ def get_job(db: Session, job_id: int) -> Job:
 
 def detail(db: Session, job: Job) -> dict:
     db.refresh(job)
-    techs = db.scalars(select(Technician).where(Technician.active).order_by(Technician.name)).all()
+    # The assign dropdown. A demo technician must not be offerable, or a dispatcher picks one
+    # by accident and a real customer's job goes to a phone belonging to an App Store reviewer.
+    techs = db.scalars(select(Technician)
+                       .where(Technician.active, Technician.demo.is_(False))
+                       .order_by(Technician.name)).all()
     return job_detail(job, list(techs), active_counts(db))
 
 
@@ -63,11 +67,14 @@ def list_jobs(days: int = 2, q: str = "", user: User = Depends(current_user), db
     """Open jobs, plus jobs closed in the last `days` days."""
     since = utcnow() - timedelta(days=max(0, min(days, 90)))
     stmt = select(Job).where(
-        or_(Job.status.not_in(("done", "cancelled")), Job.updated_at >= since)
+        Job.demo.is_(False),
+        or_(Job.status.not_in(("done", "cancelled")), Job.updated_at >= since),
     )
     if q.strip():
         term = f"%{q.strip()}%"
-        stmt = select(Job).where(or_(
+        # Repeated, not appended, because this branch replaces the statement rather than
+        # narrowing it -- invented jobs must stay off the board when someone searches too.
+        stmt = select(Job).where(Job.demo.is_(False), or_(
             Job.code.ilike(term), Job.customer_name.ilike(term),
             Job.customer_phone.ilike(term), Job.address.ilike(term),
         ))
@@ -465,6 +472,14 @@ def app_setup_code(tech_id: int, user: User = Depends(current_user), db: Session
     second one is issued.
     """
     tech = get_tech(db, tech_id)
+    if tech.demo:
+        # Issuing here would hand back a fifteen-minute code and quietly replace the standing one,
+        # locking App Review out of the app with nothing on screen to say why.
+        raise HTTPException(
+            status_code=400,
+            detail="This is the demo technician for App Review. Its code is a standing one and is "
+                   "set on the server. Use \"New private link\" to revoke access instead.",
+        )
     code, expires_at = pairing.issue(db, tech)
     audit(db, user, "pairing", tech, f"Issued; good for {int(pairing.VALID_FOR.total_seconds() // 60)} minutes.")
     db.commit()
@@ -761,7 +776,8 @@ def delete_card(tech_id: int, card_id: int, user: User = Depends(current_user), 
 def live_locations(user: User = Depends(current_user), db: Session = Depends(get_db)):
     from .. import location
     from ..serializers import photo_url
-    jobs = db.scalars(select(Job).where(Job.status == "en_route").order_by(Job.en_route_at)).all()
+    jobs = db.scalars(select(Job).where(Job.status == "en_route", Job.demo.is_(False))
+                      .order_by(Job.en_route_at)).all()
     rows = []
     for j in jobs:
         rows.append({
@@ -790,7 +806,9 @@ def _redispatch(db: Session, bg: BackgroundTasks) -> None:
 
 def dispatch_view(db: Session) -> dict:
     cfg = dispatch.get_settings(db)
-    techs = db.scalars(select(Technician).where(Technician.active)).all()
+    # Without this the demo technician, which has no areas on purpose, would sit in Ernesto's
+    # settings page forever as a "technician without an area" he is being asked to go fix.
+    techs = db.scalars(select(Technician).where(Technician.active, Technician.demo.is_(False))).all()
     return {**cfg, "technicians_without_area": sorted(t.name for t in techs if not t.areas),
             "technicians_off_duty": sorted(t.name for t in techs if not t.available)}
 

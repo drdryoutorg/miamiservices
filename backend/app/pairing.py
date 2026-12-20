@@ -77,6 +77,17 @@ def redeem(db: Session, raw: str) -> Technician | None:
     tech = db.scalar(select(Technician).where(Technician.pairing_code == code))
     if not tech or not tech.active:
         return None
+
+    # The one exception, and the only place the demo technician differs at the door: their code
+    # stands. It is not spent and it does not expire, because an App Store reviewer types it
+    # days after it was written down, and a second reviewer may type it after the first.
+    #
+    # The real path below is deliberately untouched. Single use and a short life are what make a
+    # code safe to read down a phone line, and that is not worth weakening for this. What the
+    # demo code opens is a technician who can never be assigned real work, holding invented jobs.
+    if tech.demo:
+        return tech
+
     if not tech.pairing_expires_at or tech.pairing_expires_at <= utcnow():
         return None
     clear(tech)  # single use: spent whether or not the caller commits anything else
