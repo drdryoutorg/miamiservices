@@ -218,8 +218,14 @@ export function Tabs({ tabs, value, onChange, label }) {
 
 export function LangToggle({ lang, setLang, dark = false }) {
   const opt = (code, label) => (
+    // translate="no" matters more here than anywhere else on the page. "ES" and "EN" are real
+    // Spanish words -- es = "is", en = "in" -- so Chrome's auto-translate rewrites the language
+    // switcher into "IS / IN", and the one control a reader uses to escape the wrong language is
+    // the one it mangles. The lang attribute stays for screen-reader pronunciation; translate="no"
+    // overrides translation without taking that away.
     <button type="button" onClick={() => setLang(code)} aria-pressed={lang === code} aria-label={code === "en" ? "English" : "Español"} lang={code}
-      className={`h-8 min-w-[2.5rem] rounded-md px-2 text-sm font-semibold transition-colors ${
+      translate="no"
+      className={`notranslate h-8 min-w-[2.5rem] rounded-md px-2 text-sm font-semibold transition-colors ${
         lang === code ? (dark ? "bg-white text-night" : "bg-ink text-paper") : dark ? "text-white/75 hover:text-white" : "text-muted hover:text-ink"}`}>
       {label}
     </button>
