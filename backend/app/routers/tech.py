@@ -11,13 +11,13 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..jobs import STATUS_LABELS, TECH_NEXT, apply_status, log
-from ..models import ACTIVE_ASSIGNED, Job, Technician, utcnow
+from ..models import ACTIVE_ASSIGNED, ApnsDevice, Job, Technician, utcnow
 from .. import push
 from .. import location
 from ..ratelimit import limit
-from .. import billing, dispatch, pairing, reviews
+from .. import apns, billing, dispatch, pairing, reviews
 from ..models import AuditLog, Favorite
-from ..schemas import AvailabilityIn, LocationIn, PairIn, PushEndpointIn, PushSubIn, TechStatusIn
+from ..schemas import ApnsDeviceIn, AvailabilityIn, LocationIn, PairIn, PushEndpointIn, PushSubIn, TechStatusIn
 from ..serializers import iso, photo_url, service_out
 
 router = APIRouter(prefix="/api/tech", tags=["technician"])
@@ -122,6 +122,28 @@ def tech_subscribe(token: str, data: PushSubIn, request: Request, db: Session = 
     data.check_endpoint(_extra_hosts())
     push.save_subscription(db, data.model_dump(), technician_id=tech.id,
                            user_agent=request.headers.get("user-agent", ""))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/{token}/apns")
+def tech_register_apns(token: str, data: ApnsDeviceIn, db: Session = Depends(get_db)):
+    """This iPhone running the technician app wants job alerts.
+
+    Called by the page, not by native code, and that is the point. The app's native half gets a
+    token from Apple and has no idea whose phone it is on -- the technician's credential lives
+    here, in the page's own storage. Having the page register the device keeps exactly one
+    credential in the system, so "New private link" still cuts off a lost phone in one click.
+    """
+    tech = tech_from_token(token, db)
+    row = db.scalar(select(ApnsDevice).where(ApnsDevice.device_token == data.device_token))
+    if not row:
+        row = ApnsDevice(device_token=data.device_token)
+        db.add(row)
+    # Reassigned rather than refused if the same handset is paired to someone else later: a
+    # shared company phone passed between technicians must alert whoever is signed in now.
+    row.technician_id = tech.id
+    row.last_seen_at = utcnow()
     db.commit()
     return {"ok": True}
 

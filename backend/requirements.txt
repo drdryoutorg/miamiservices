@@ -9,6 +9,9 @@ python-multipart==0.0.19
 bcrypt==4.2.1
 PyJWT==2.10.1
 httpx==0.28.1
+# APNs is HTTP/2 only -- Apple's endpoint refuses HTTP/1.1 outright -- and httpx needs this to
+# speak it. Nothing else in the app does.
+h2==4.1.0
 pillow==11.0.0
 tzdata==2024.2
 pywebpush==2.0.3

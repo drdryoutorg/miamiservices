@@ -59,3 +59,52 @@ export function setManifest(href) {
   }
   link.href = href;
 }
+
+// --- The iPhone app's job alerts -------------------------------------------------------------
+//
+// Apple does not deliver Web Push to a WKWebView, so inside the technician app everything above
+// this line is dead. The app's native half registers with Apple instead, gets a device token,
+// and hands it here — because the native half has a token and no idea whose phone it is on,
+// while this page is the thing that knows which technician is signed in.
+//
+// Doing it this way round is deliberate: the page registering the device with the credential it
+// already holds means there is still exactly one credential in the system, so "New private link"
+// keeps cutting off a lost phone in one click.
+
+/** True inside the native iPhone app, false in Safari and on Android. */
+export const inIosApp = () => Boolean(window.__mrNative && window.__mrNative.platform === "ios");
+
+/**
+ * Hand this phone's APNs token to the server, under this technician's token.
+ *
+ * Called for whatever the shell has already set, and again if it arrives later: a token can show
+ * up before this page finishes loading or well after it, and missing the second case means a
+ * technician whose alerts work only after they restart the app.
+ */
+export function watchForNativePushToken(techToken) {
+  if (!techToken) return () => {};
+
+  let last = null;
+  const register = async (deviceToken) => {
+    if (!deviceToken || deviceToken === last) return;
+    last = deviceToken;
+    try {
+      const r = await fetch(`/api/tech/${encodeURIComponent(techToken)}/apns`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_token: deviceToken }),
+      });
+      // Let it be retried if it failed, rather than remembering a token the server never took.
+      if (!r.ok) last = null;
+    } catch {
+      last = null;
+    }
+  };
+
+  const onToken = (e) => register(e?.detail?.token);
+  window.addEventListener("mr-native-push-token", onToken);
+  // Whatever was already there before this page started listening.
+  if (window.__mrNative && window.__mrNative.pushToken) register(window.__mrNative.pushToken);
+
+  return () => window.removeEventListener("mr-native-push-token", onToken);
+}

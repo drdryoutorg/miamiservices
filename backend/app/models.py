@@ -303,6 +303,31 @@ class PushSubscription(Base):
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ApnsDevice(Base):
+    """One iPhone running the technician app, and the APNs token Apple gave it.
+
+    Separate from PushSubscription rather than folded into it: a Web Push subscription is an
+    endpoint URL plus two encryption keys, an APNs device is an opaque token, and the two are
+    sent to by completely different code. One technician can have both at once -- an iPhone with
+    the app and an Android with the web page -- and both have to keep working.
+
+    The row belongs to a technician and nothing else. Rotating their access token does not touch
+    it directly; the app is simply logged out and stops being able to re-register, and the token
+    ages out of Apple's system. Deleting the technician takes it with them.
+    """
+
+    __tablename__ = "apns_devices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Apple's tokens are 64 hex characters today and have been longer before; 200 is room.
+    device_token: Mapped[str] = mapped_column(String(200), unique=True)
+    technician_id: Mapped[int] = mapped_column(
+        ForeignKey("technicians.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class DbprLicense(Base):
     """One license from Florida DBPR's public licensee extract, rebuilt by the nightly sync.
     Public record, not our data: the backup deliberately leaves its rows out."""
