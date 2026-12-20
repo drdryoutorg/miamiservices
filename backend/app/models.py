@@ -68,6 +68,13 @@ class Technician(Base):
     pairing_code: Mapped[str | None] = mapped_column(String(16), unique=True, index=True, nullable=True)
     pairing_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # The one technician an App Store reviewer is allowed to be. Their pairing code is a standing
+    # one -- it does not expire and is not spent -- because a real code is dead fifteen minutes
+    # after it is written into review notes. Everything else about this flag is subtraction: a
+    # demo technician is kept out of auto-dispatch, out of the assign list and out of the board,
+    # so a real job can never reach them. See app/demo.py.
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
     # Counties they take jobs in (Miami-Dade, Broward, Lee, Hillsborough). Auto-dispatch only sends
     # them jobs in these counties; empty means they're never auto-assigned.
     areas: Mapped[list] = mapped_column(JSON, default=list)
@@ -388,6 +395,12 @@ class Job(Base):
     favorite_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     # The tip the customer chose on the rating card (cents). 100% goes to the technician.
     tip_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Invented work for the demo technician, so a reviewer sees a day's jobs instead of an empty
+    # list. A column rather than "whose technician is a demo one", because Job.technician_id is
+    # nullable and a NOT IN against it would evaluate to NULL for unassigned jobs -- quietly
+    # hiding every unassigned job from the dispatch board, which is the one thing that must
+    # never happen.
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", index=True)
     auto_assigned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # A dispatcher assigned, reassigned or unassigned it by hand: auto-dispatch leaves it alone.
     auto_hold: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

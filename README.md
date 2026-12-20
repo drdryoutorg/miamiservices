@@ -344,15 +344,25 @@ The site is also wrapped as a phone app on both platforms. Neither holds any app
 a shell around the live site, so shipping a change here reaches them without a new build. A build
 is only needed when the domain, the app name, or the icon changes.
 
-- **Android** — a Trusted Web Activity around the customer page. Built and signed in CI:
+There are two apps on each platform, built from one project: a **customer** app around the
+request page, and a **technician** app around `/app`.
+
+- **Android** — Trusted Web Activities, built and signed in CI:
   **[docs/RELEASING.md](docs/RELEASING.md)**. The signing key can never be replaced, so that
   document is worth reading before touching anything about it.
-- **iPhone** — a `WKWebView` shell around the same page, built on GitHub's macOS runners and
-  shipped through TestFlight: **[ios/README.md](ios/README.md)**.
+- **iPhone** — `WKWebView` shells, built on GitHub's macOS runners and shipped through
+  TestFlight: **[ios/README.md](ios/README.md)**.
 
-The technician side at `/app` is deliberately *not* wrapped. It is installed from the browser
-instead, because iOS only delivers Web Push to a page added to the Home Screen — a wrapper would
-cost technicians the job alerts described above.
+The technician app needed one thing the customer app does not. **Web Push does not work inside a
+`WKWebView`** — iOS delivers it only to Safari or a page added to the Home Screen — so a wrapped
+`/app` would have cost technicians their job alerts. The technician app therefore goes to Apple
+directly over APNs (`backend/app/apns.py`), while the Home-Screen page keeps using Web Push.
+Both transports are tried, so a technician with the app *and* the page installed gets the alert
+twice — the rarer wrong answer than one silently missing a job.
+
+Getting an App Store reviewer into the technician app needs its own door, because our setup
+codes are single use and expire in fifteen minutes:
+**[docs/APP-REVIEW.md](docs/APP-REVIEW.md)**.
 
 ## Technician card (customer side)
 

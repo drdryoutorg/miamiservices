@@ -27,7 +27,11 @@ def _reviewed(db: Session) -> dict[tuple[str, str], SignalReview]:
 
 def repeat_quiet(db: Session) -> list[dict]:
     now = utcnow()
-    jobs = db.scalars(select(Job).where(Job.customer_phone.is_not(None)).order_by(Job.created_at)).all()
+    # Invented customers must never become a business signal. These two queries read the whole
+    # job history to tell Ernesto something about real people, and a seeded demo customer would
+    # show up as a real one who went quiet.
+    jobs = db.scalars(select(Job).where(Job.customer_phone.is_not(None), Job.demo.is_(False))
+                      .order_by(Job.created_at)).all()
     by_phone: dict[str, list[Job]] = {}
     for j in jobs:
         by_phone.setdefault(j.customer_phone, []).append(j)
@@ -69,7 +73,8 @@ def _reached_site(job: Job):
 
 def cancelled_after_arrival(db: Session) -> list[dict]:
     out = []
-    for j in db.scalars(select(Job).where(Job.status == "cancelled").order_by(Job.cancelled_at.desc())).all():
+    for j in db.scalars(select(Job).where(Job.status == "cancelled", Job.demo.is_(False))
+                        .order_by(Job.cancelled_at.desc())).all():
         reached = _reached_site(j)
         if not reached:
             continue

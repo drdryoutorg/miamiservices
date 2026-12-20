@@ -97,6 +97,9 @@ def tech_out(t: Technician, active_jobs: int = 0, states: dict | None = None, fa
         "favorites": favorites,
         "link": tech_url(t.access_token),
         "active_jobs": active_jobs,
+        # So the technicians page can say what this row is. Without a label it reads as a real
+        # colleague who has been left off duty with no county -- something to go and fix.
+        "demo": t.demo,
     }
 
 
