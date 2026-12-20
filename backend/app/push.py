@@ -82,7 +82,11 @@ def _rows(stmt) -> list[tuple[int, str, str, str]]:
 
 def notify_assignment(job_id: int) -> None:
     """Background task: tell the assigned technician's phones about their new job."""
-    if not enabled():
+    # Either transport is reason enough to do the work. `enabled()` is Web Push only, and
+    # gating on it alone meant clearing the VAPID keys would silently take the iPhone app's
+    # alerts with it -- two unrelated settings, one of them switching off the other, with
+    # nothing logged and nothing to see but technicians not being told about jobs.
+    if not enabled() and not apns.enabled():
         return
     with SessionLocal() as db:
         job = db.get(Job, job_id)
@@ -96,7 +100,10 @@ def notify_assignment(job_id: int) -> None:
             "tag": f"job-{job.id}",
         }
         tech_id = job.technician_id
-    _send(_rows(select(PushSubscription).where(PushSubscription.technician_id == tech_id)), payload)
+    # Each transport guards itself from here, so one being switched off or misconfigured cannot
+    # take the other down with it. `_send_apns` makes the same check for its own key.
+    if enabled():
+        _send(_rows(select(PushSubscription).where(PushSubscription.technician_id == tech_id)), payload)
     _send_apns(tech_id, payload)
 
 
