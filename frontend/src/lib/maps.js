@@ -5,12 +5,41 @@ let loading = null;
 let failed = false;
 const listeners = new Set();
 
-// Google calls this global when the key is refused (wrong key, website not allowed, billing).
+function markFailed() {
+  if (failed) return;
+  failed = true;
+  listeners.forEach((fn) => fn());
+}
+
+// Google calls this global when the key itself is refused (wrong key, website not allowed).
 if (typeof window !== "undefined") {
-  window.gm_authFailure = () => {
-    failed = true;
-    listeners.forEach((fn) => fn());
+  window.gm_authFailure = markFailed;
+}
+
+// ...but it only calls gm_authFailure for *authentication* failures. For the other ways a map
+// can fail - billing switched off on the Cloud project, the Maps JavaScript API not enabled,
+// quota exhausted - Google calls nothing, hands back a Map object that reports itself healthy
+// (`tilesloaded` really does fire), and then paints its own grey "This page can't load Google
+// Maps correctly" box over the map. A customer tracking a technician would see that error box
+// instead of our clean no-map fallback. That is exactly what was reported from the field.
+//
+// The one signal Google gives for all of them is the console line
+// "Google Maps JavaScript API error: <Code>". That shape is a documented, public contract -
+// every code on Google's error-messages page is printed in it - which makes it a far steadier
+// thing to watch than the class names of Google's own error markup. We treat any `error:` as
+// fatal and leave `warning:` alone, which is the split Google itself uses.
+//
+// Erring towards hiding the map is deliberate: the fallback (arrival time in words, no map) is
+// a page that still works, and always beats showing Google's error box to a paying customer.
+if (typeof console !== "undefined" && !console.__mrMapsWatch) {
+  const pass = console.error ? console.error.bind(console) : () => {};
+  console.error = (...args) => {
+    try {
+      if (/Google Maps JavaScript API error:/.test(args.map(String).join(" "))) markFailed();
+    } catch { /* never let the watcher break logging */ }
+    pass(...args);
   };
+  console.__mrMapsWatch = true;
 }
 
 export function onMapsFailure(fn) {
