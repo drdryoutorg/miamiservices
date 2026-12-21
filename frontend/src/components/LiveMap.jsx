@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { homeIcon, initialsOf, loadGoogleMaps, onMapsFailure, techIcon } from "../lib/maps";
 
 // A Google map with technician and home markers. points: [{ id, kind: "tech" | "home", lat, lon, name }].
-// Renders nothing if maps can't load (no key, refused key, offline): callers always show the
-// arrival time in text as well, so the page still works without the map.
-export default function LiveMap({ mapsKey, points, className = "", label = "Map" }) {
+// Renders `fallback` (nothing, by default) if maps can't load - no key, refused key, billing off
+// on the Cloud project, offline. Callers always show the arrival time in text as well, so the
+// page still works without the map. Pass a fallback where the gap would leave a hole in a layout.
+export default function LiveMap({ mapsKey, points, className = "", label = "Map", fallback = null }) {
   const box = useRef(null);
   const lib = useRef(null);
   const map = useRef(null);
@@ -68,6 +69,6 @@ export default function LiveMap({ mapsKey, points, className = "", label = "Map"
     }
   }, [ready, points]);
 
-  if (failed) return null;
+  if (failed) return fallback;
   return <div ref={box} role="img" aria-label={label} className={`overflow-hidden rounded-xl border border-line bg-ink/[0.04] ${className}`} />;
 }

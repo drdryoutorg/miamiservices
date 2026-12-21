@@ -9,6 +9,15 @@ function ago(seconds) {
 }
 
 // Everyone on the way right now, on one map, with their arrival times.
+// Stands in for the map so the two-column layout keeps its shape when there is no map to draw.
+function MapNote({ children }) {
+  return (
+    <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-line px-6 text-center text-sm text-muted lg:h-auto">
+      {children}
+    </div>
+  );
+}
+
 export default function LiveMapPage({ onAuthError }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -41,11 +50,11 @@ export default function LiveMapPage({ onAuthError }) {
         {!!rows.length && (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
             {data.maps_key ? (
-              <LiveMap mapsKey={data.maps_key} points={points} label="Technicians on the way" className="h-[55vh] min-h-[320px]" />
+              <LiveMap mapsKey={data.maps_key} points={points} label="Technicians on the way" className="h-[55vh] min-h-[320px]"
+                fallback={<MapNote>Google refused to draw the map. Check billing and the key's website
+                  restrictions in the Google Cloud console. Arrival times work without it.</MapNote>} />
             ) : (
-              <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-line px-6 text-center text-sm text-muted lg:h-auto">
-                The map appears once GOOGLE_MAPS_BROWSER_KEY is set on the server. Arrival times work without it.
-              </div>
+              <MapNote>The map appears once GOOGLE_MAPS_BROWSER_KEY is set on the server. Arrival times work without it.</MapNote>
             )}
             <ul className="space-y-3">
               {rows.map((r) => (
