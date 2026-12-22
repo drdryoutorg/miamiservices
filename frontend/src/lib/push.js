@@ -1,7 +1,8 @@
 // Phone notifications (Web Push) on the browser side.
 //
-// iPhone: notifications only work when the page was added to the Home Screen and opened from
-// there (iOS 16.4 or newer). Android and computers: they work in the browser directly.
+// iPhone *in Safari*: notifications only work when the page was added to the Home Screen and
+// opened from there (iOS 16.4 or newer). Android and computers: they work in the browser
+// directly. Inside our own iPhone app none of this applies - see the bottom of this file.
 import { isIOS } from "./format";
 
 export const pushSupported = () =>
@@ -11,7 +12,11 @@ export const isStandalone = () =>
   window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
 // iPhone in Safari (not opened from the Home Screen): must be added to the Home Screen first.
-export const needsHomeScreen = () => isIOS() && !isStandalone();
+//
+// Never true inside our own app. The app has no Safari share button and no Home Screen step, so
+// showing those instructions there is advice a technician cannot follow - and it is the *normal*
+// state in the app, not an edge case, because it shows until Apple has returned a push token.
+export const needsHomeScreen = () => isIOS() && !isStandalone() && !inIosApp();
 
 function keyBytes(base64url) {
   const padded = (base64url + "===".slice((base64url.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/");
@@ -71,8 +76,21 @@ export function setManifest(href) {
 // already holds means there is still exactly one credential in the system, so "New private link"
 // keeps cutting off a lost phone in one click.
 
-/** True inside the native iPhone app, false in Safari and on Android. */
-export const inIosApp = () => Boolean(window.__mrNative && window.__mrNative.platform === "ios");
+/**
+ * True inside our own iPhone app, false in Safari and on Android.
+ *
+ * Two ways of knowing, on purpose. The user agent is the one that works everywhere: the shell
+ * sets `applicationNameForUserAgent`, so every build ever installed already says who it is, from
+ * the very first paint. `__mrNative` is the explicit handshake, but it only appears once Apple
+ * has handed back a push token - which is after the technician grants permission, and never at
+ * all if they decline. Relying on it alone meant the app spent its whole first run believing it
+ * was Safari.
+ */
+export const inIosApp = () => /MiamiRescueiOS\//.test(navigator.userAgent)
+  || Boolean(window.__mrNative && window.__mrNative.platform === "ios");
+
+/** True once the shell has actually handed us a push token to register. */
+export const nativePushReady = () => Boolean(window.__mrNative && window.__mrNative.pushToken);
 
 /**
  * Hand this phone's APNs token to the server, under this technician's token.

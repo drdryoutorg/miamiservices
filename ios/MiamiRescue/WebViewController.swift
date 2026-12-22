@@ -27,6 +27,21 @@ final class WebViewController: UIViewController {
         config.applicationNameForUserAgent = "MiamiRescueiOS/\(Site.version)"
         config.allowsInlineMediaPlayback = true
 
+        // Say who we are before the page has run a line of its own code, on every page.
+        //
+        // The page needs this to know it is not in Safari. It used to learn that only from the
+        // push-token injection, which arrives after the technician accepts iOS's permission
+        // prompt - and never at all if they decline, or in the customer app, which never asks.
+        // Until then the page assumed Safari and told technicians to add it to their Home Screen
+        // from a share button this app does not have.
+        config.userContentController.addUserScript(WKUserScript(
+            source: """
+            window.__mrNative = window.__mrNative || {};
+            window.__mrNative.platform = 'ios';
+            """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true))
+
         webView = WKWebView(frame: view.bounds, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self

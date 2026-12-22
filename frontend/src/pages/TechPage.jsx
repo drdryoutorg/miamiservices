@@ -7,7 +7,7 @@ import { useLang } from "../lib/i18n";
 import { isIOS, prettyPhone, timeOf } from "../lib/format";
 import { store } from "../lib/storage";
 import { DEMO } from "../lib/router";
-import { currentSubscription, inIosApp, needsHomeScreen, pushSupported, subscribe, unsubscribe, setManifest, watchForNativePushToken } from "../lib/push";
+import { currentSubscription, inIosApp, nativePushReady, needsHomeScreen, pushSupported, subscribe, unsubscribe, setManifest, watchForNativePushToken } from "../lib/push";
 
 // Amber always means "press this to act"; the label says which step it is.
 const NEXT_STYLE = { en_route: "primary", arrived: "primary", done: "primary" };
@@ -25,7 +25,7 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
   const [arrived, setArrived] = useState([]); // new jobs not yet acknowledged
   const audio = useRef(null);
   const [pushKey, setPushKey] = useState(null);
-  const [push, setPush] = useState("checking"); // checking | off | on | home | unsupported
+  const [push, setPush] = useState("checking"); // checking | off | on | home | native | native_setup | unsupported
   const [pushMsg, setPushMsg] = useState("");
   const canPush = !!pushKey && pushSupported();
   const [sharing, setSharing] = useState(""); // "" | on | denied | off
@@ -67,13 +67,25 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
   // does not deliver Web Push to a web view at all. The shell hands this page the device token
   // and the page registers it, so the technician's own link stays the only credential involved.
   useEffect(() => watchForNativePushToken(token), [token]);
+  // The token can arrive minutes later - the moment the technician accepts iOS's prompt - so the
+  // page must stop saying alerts are off without needing a reload.
+  useEffect(() => {
+    if (!inIosApp()) return undefined;
+    const onToken = () => setPush("native");
+    window.addEventListener("mr-native-push-token", onToken);
+    return () => window.removeEventListener("mr-native-push-token", onToken);
+  }, []);
 
   useEffect(() => {
     if (!pushKey) { setPush("unsupported"); return; }
-    // Inside the iPhone app the shell handles alerts through Apple, and iOS has already asked
-    // for permission in its own words. Without this the next line would tell a technician to
-    // add the page to their Home Screen -- from inside the app they installed to avoid that.
-    if (inIosApp()) { setPush("native"); return; }
+    // Inside the iPhone app the shell handles alerts through Apple, and iOS asks for permission
+    // in its own words. Without this the next line would tell a technician to add the page to
+    // their Home Screen -- from inside the app they installed to avoid exactly that.
+    //
+    // "native_setup" is the state before Apple has returned a token: either the technician has
+    // not answered the permission prompt yet, or they said no. Saying alerts are on there would
+    // be a lie, and it is the state the app starts in every time it is first installed.
+    if (inIosApp()) { setPush(nativePushReady() ? "native" : "native_setup"); return; }
     if (needsHomeScreen()) { setPush("home"); return; }
     if (!pushSupported()) { setPush("unsupported"); return; }
     currentSubscription().then(async (sub) => {
@@ -199,6 +211,9 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
   const closed = data?.jobs.filter((j) => j.status === "done") ?? [];
   const label = (s) => t(`tech_status_${s}`);
 
+  // Inside the iPhone app, alerts are Apple's business: no Web Push buttons, no Home Screen steps.
+  const nativeAlerts = push === "native" || push === "native_setup";
+
   return (
     <div className="min-h-screen pb-10">
       <header className="sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur" style={{ top: "env(safe-area-inset-top, 0px)" }}>
@@ -244,10 +259,10 @@ export default function TechPage({ token, inApp = false, onInactive, onSignOut }
             {!alertsOn && <Button size="md" variant="outline" className="mt-4 w-full" onClick={enableAlerts}>{t("alerts_off")}</Button>}
           </div>
         )}
-        {data && push === "native" && (
-          <p className="text-center text-sm text-muted">{t("push_native")}</p>
+        {data && nativeAlerts && (
+          <p className="text-center text-sm text-muted">{t(push === "native" ? "push_native" : "push_native_setup")}</p>
         )}
-        {data && push !== "home" && push !== "native" && push !== "checking" && (push === "on" ? (
+        {data && !nativeAlerts && push !== "home" && push !== "checking" && (push === "on" ? (
           <div className="rounded-xl border border-line bg-surface p-4">
             <p className="text-[15px] font-semibold">{t("push_on")}</p>
             <div className="mt-3 flex gap-2">
